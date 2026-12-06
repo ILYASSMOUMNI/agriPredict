@@ -1,4 +1,5 @@
 import json
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from io import BytesIO
 
@@ -95,3 +96,62 @@ def test_onnx_result_includes_version_and_uncertainty(tmp_path, photo):
         assert row["class_id"] == "early_blight"
         assert row["uncertain"] is True
         assert 0.25 < row["confidence"] < 0.65
+
+
+def test_camera_alerts_after_three_observations_and_persist(tmp_path, photo):
+    options = {"database_url": f"sqlite:///{tmp_path / 'camera.db'}", "mode": "demo"}
+    now = datetime.now(UTC) - timedelta(seconds=10)
+
+    def send(client, seconds):
+        response = client.post(
+            "/api/v1/cameras/serre-2/frames", files={"image": photo},
+            data={"plot": "Serre 2", "captured_at": (now + timedelta(seconds=seconds)).isoformat()},
+        )
+        assert response.status_code == 200
+        return response.json()
+
+    with TestClient(create_app(**options)) as client:
+        assert send(client, 0)["alert"] is None
+        assert send(client, 0)["alert"] is None
+        assert send(client, 1)["alert"] is None
+        result = send(client, 2)
+        alert = result["alert"]
+        assert alert["model"]["mode"] == "demo"
+        assert alert["read_at"] is None
+        assert result["camera"]["id"] == "serre-2"
+        assert client.get("/api/v1/diagnoses").json() == []
+    with TestClient(create_app(**options)) as client:
+        assert all(send(client, i)["alert"] is None for i in range(3, 8))
+        assert client.get("/api/v1/cameras").json()[0]["plot"] == "Serre 2"
+        assert client.get("/api/v1/alerts").json() == [alert]
+        route = f"/api/v1/alerts/{alert['id']}/read"
+        read = client.post(route).json()
+        assert read["read_at"]
+        assert client.post(route).json() == read
+        assert client.get("/api/v1/alerts").json() == [read]
+
+
+def test_plot_followup_retains_photo_and_generates_report(tmp_path, photo):
+    options = {"database_url": f"sqlite:///{tmp_path / 'followup.db'}", "mode": "demo"}
+    with TestClient(create_app(**options)) as client:
+        created = client.post("/api/v1/plots", json={"name": "Serre A", "location": "Nord"})
+        assert created.status_code == 201
+        assert client.post("/api/v1/plots", json={"name": " serre A "}).status_code == 409
+        plot = created.json()
+        result = client.post("/api/v1/diagnoses", files={"image": photo}).json()
+        link = f"/api/v1/diagnoses/{result['id']}"
+        initial = client.get(link).json()
+        assert initial["has_photo"] is True
+        assert initial["review"]["status"] == "pending"
+        reviewed = client.post(link + "/review", json={
+            "plot": plot["name"], "status": "monitor", "note": "Revoir la feuille < demain & jeudi",
+        })
+        assert reviewed.status_code == 200
+        assert client.get(link + "/explanation").status_code == 409
+        assert client.get(link + "/photo").headers["content-type"] == "image/jpeg"
+    with TestClient(create_app(**options)) as client:
+        assert client.get(f"/api/v1/plots/{plot['id']}").json()["analyses"] == [reviewed.json()]
+        report = client.get(link + "/report")
+        assert report.status_code == 200
+        assert report.headers["content-type"] == "application/pdf"
+        assert report.content.startswith(b"%PDF")

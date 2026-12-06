@@ -25,15 +25,14 @@ class History:
     def initialize(self):
         self.metadata.create_all(self.engine)
 
-    def add(self, diagnosis: Diagnosis):
-        with self.engine.begin() as connection:
-            connection.execute(
-                self.table.insert().values(
-                    id=diagnosis.id,
-                    created_at=diagnosis.created_at.isoformat(),
-                    payload=diagnosis.model_dump_json(),
-                )
+    def insert(self, connection, diagnosis: Diagnosis):
+        connection.execute(
+            self.table.insert().values(
+                id=diagnosis.id,
+                created_at=diagnosis.created_at.isoformat(),
+                payload=diagnosis.model_dump_json(),
             )
+        )
 
     def recent(self, limit: int) -> list[Diagnosis]:
         query = (

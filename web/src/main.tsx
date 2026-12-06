@@ -1,13 +1,10 @@
-import { ArrowRight, FlaskConical, History, ImagePlus, Leaf, ScanLine, X } from "lucide-react";
+import { ArrowRight, BarChart3, FlaskConical, History, ImagePlus, Leaf, MapPin, ScanLine, Video, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { analyze, getHistory, getModel, type Diagnosis, type Model } from "./api";
+import { analyze, getHistory, getModel, getPlots, type Diagnosis, type Model, type Plot } from "./api";
+import { AnalysisDialog, dateText, ModelCard, PlotWorkspace, scoreText } from "./followup";
+import { Surveillance } from "./surveillance";
 import "./style.css";
-
-const reportDate = new Intl.DateTimeFormat("fr-MA", {
-  dateStyle: "medium",
-  timeStyle: "short",
-});
 
 function App() {
   const [image, setImage] = useState<File>();
@@ -16,6 +13,11 @@ function App() {
   const [model, setModel] = useState<Model>();
   const [result, setResult] = useState<Diagnosis>();
   const [history, setHistory] = useState<Diagnosis[]>([]);
+  const [plots, setPlots] = useState<Plot[]>([]);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [opened, setOpened] = useState("");
+  const [historyPlot, setHistoryPlot] = useState("");
+  const [historyResult, setHistoryResult] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [connectionError, setConnectionError] = useState("");
@@ -24,9 +26,10 @@ function App() {
 
   async function refresh() {
     try {
-      const [currentModel, previous] = await Promise.all([getModel(), getHistory()]);
+      const [currentModel, previous, plotList] = await Promise.all([getModel(), getHistory(), getPlots()]);
       setModel(currentModel);
       setHistory(previous);
+      setPlots(plotList);
       setConnectionError("");
     } catch (cause) {
       setConnectionError(String((cause as Error).message));
@@ -65,7 +68,8 @@ function App() {
     try {
       const diagnosis = await analyze(image, plot);
       setResult(diagnosis);
-      setHistory((previous) => [diagnosis, ...previous].slice(0, 30));
+      setHistory((previous) => [diagnosis, ...previous].slice(0, 100));
+      setRefreshKey(count => count + 1);
       setModel(diagnosis.model);
       setConnectionError("");
     } catch (cause) {
@@ -75,6 +79,11 @@ function App() {
     }
   }
 
+  const visibleHistory = history.filter(row =>
+    (!historyPlot || row.plot === historyPlot) &&
+    (!historyResult || (historyResult === "uncertain" ? row.uncertain : !row.uncertain && row.class_id === historyResult)));
+  const historyPlots = [...new Set(history.flatMap(row => row.plot ? [row.plot] : []))].sort();
+
   return (
     <>
       <header className="topbar">
@@ -83,6 +92,9 @@ function App() {
           <nav aria-label="Navigation">
             <a href="#analyse"><ScanLine aria-hidden /> Analyse</a>
             <a href="#historique"><History aria-hidden /> Historique</a>
+            <a href="#parcelles"><MapPin aria-hidden /> Parcelles</a>
+            <a href="#surveillance"><Video aria-hidden /> Surveillance</a>
+            <a href="#modele"><BarChart3 aria-hidden /> Modèle</a>
           </nav>
         </div>
       </header>
@@ -132,8 +144,9 @@ function App() {
               </button>}
             </div>
             <label htmlFor="plot">Parcelle <span>facultatif</span></label>
-            <input id="plot" value={plot} onChange={(event) => setPlot(event.target.value)}
+            <input id="plot" list="capture-plots" value={plot} onChange={(event) => setPlot(event.target.value)}
               maxLength={100} placeholder="Ex. Serre 2" disabled={pending} />
+            <datalist id="capture-plots">{plots.map(item => <option key={item.id} value={item.name} />)}</datalist>
             {error && <p className="error" role="alert">{error}</p>}
             <button type="submit" className="primary" disabled={!image || pending || model?.mode === "unavailable"}>
               {pending ? "Analyse en cours…" : "Analyser la photo"} <ArrowRight size={18} aria-hidden />
@@ -148,13 +161,14 @@ function App() {
               <h3>{result.label}</h3>
               {result.confidence !== null && <div className="score">
                 <span>Score du modèle</span>
-                <strong>{Math.round(result.confidence * 100)} %</strong>
+                <strong>{scoreText(result.confidence)}</strong>
                 <progress value={result.confidence} max={1} aria-label="Score du modèle" />
               </div>}
               <dl>
                 <dt>Modèle</dt><dd>{result.model.name} · {result.model.version}</dd>
                 {result.plot && <><dt>Parcelle</dt><dd>{result.plot}</dd></>}
               </dl>
+              <button type="button" className="secondary" onClick={() => setOpened(result.id)}>Ouvrir la fiche de suivi <ArrowRight size={16} aria-hidden /></button>
             </div> : <div className="empty-result">
               <ScanLine size={34} aria-hidden />
               <p>{pending ? "La photo est en cours d’analyse." : "La prédiction s’affichera ici après l’analyse."}</p>
@@ -164,16 +178,38 @@ function App() {
 
         <section className="panel history" id="historique" aria-labelledby="history-title">
           <h2 id="history-title">Historique des analyses</h2>
-          {history.length ? <div className="table-wrap"><table>
-            <thead><tr><th>Photo</th><th>Parcelle</th><th>Résultat</th><th>Modèle</th><th>Date</th></tr></thead>
-            <tbody>{history.map((row) => <tr key={row.id}>
+          {history.length > 0 && <div className="filter-row">
+            <label>Filtrer par parcelle<select value={historyPlot} onChange={event => setHistoryPlot(event.target.value)}>
+              <option value="">Toutes les parcelles</option>{historyPlots.map(name => <option key={name}>{name}</option>)}
+            </select></label>
+            <label>Filtrer par résultat<select value={historyResult} onChange={event => setHistoryResult(event.target.value)}>
+              <option value="">Tous les résultats</option><option value="healthy">Feuille saine</option>
+              <option value="early_blight">Alternariose</option><option value="late_blight">Mildiou</option>
+              <option value="leaf_mold">Moisissure des feuilles</option><option value="uncertain">Analyse incertaine</option>
+            </select></label>
+          </div>}
+          {visibleHistory.length ? <div className="table-wrap"><table>
+            <thead><tr><th>Photo</th><th>Parcelle</th><th>Résultat</th><th>Modèle</th><th>Date</th><th>Suivi</th></tr></thead>
+            <tbody>{visibleHistory.map((row) => <tr key={row.id}>
               <td>{row.filename}</td><td>{row.plot || "—"}</td>
               <td>{row.label}{row.model.mode === "demo" && <small>Simulation</small>}{row.uncertain && <small>Incertaine</small>}</td>
-              <td>{row.model.version}</td><td>{reportDate.format(new Date(row.created_at))}</td>
+              <td title={row.model.version || undefined}>{row.model.version?.slice(0, 8)}</td>
+              <td>{dateText(row.created_at)}</td>
+              <td><button type="button" className="text-button" onClick={() => setOpened(row.id)}>Ouvrir</button></td>
             </tr>)}</tbody>
-          </table></div> : <p className="history-empty">{connectionError ? "Historique indisponible." : "Les dernières analyses apparaîtront ici."}</p>}
+          </table></div> : <p className="history-empty">
+            {connectionError ? "Historique indisponible." : history.length ? "Aucune analyse ne correspond aux filtres." : "Les dernières analyses apparaîtront ici."}
+          </p>}
         </section>
+        <PlotWorkspace plots={plots} refreshKey={refreshKey} onCreate={item => setPlots(items => [...items, item])} onOpen={setOpened} />
+        <Surveillance model={model} />
+        <ModelCard model={model} />
       </main>
+      {opened && <AnalysisDialog key={opened} id={opened} plots={plots} activeModel={model} onClose={() => setOpened("")}
+        onSaved={item => {
+          setHistory(rows => rows.map(row => row.id === item.diagnosis.id ? item.diagnosis : row));
+          setRefreshKey(count => count + 1);
+        }} />}
     </>
   );
 }

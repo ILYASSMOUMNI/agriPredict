@@ -190,6 +190,7 @@ def train(args):
         }
         mlflow.log_metrics(metrics)
         evaluation = {
+            "model_version": run.info.run_id,
             "metrics": metrics, "class_ids": CLASS_IDS, "report": report,
             "test_confusion_matrix": confusion_matrix(expected, predicted, labels=labels).tolist(),
         }

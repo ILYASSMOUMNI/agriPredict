@@ -1,0 +1,204 @@
+{
+  "repository": "https://github.com/spMohanty/PlantVillage-Dataset",
+  "revision": "7f7ecc7e1eaca78107e3affe7cb5abd9427e139a",
+  "split": "PlantVillage color test",
+  "license": "CC-BY-SA-3.0",
+  "images": [
+    {
+      "name": "healthy-0.jpg",
+      "class_id": "healthy",
+      "role": "smoke",
+      "path": "raw/color/Tomato___healthy/236971d6-725b-4685-9336-550dd522d62a___RS_HL 0640.JPG",
+      "sha256": "024cbe1f4b20340a397cf8f4c4ea7439ccc6cb90aeb29d7984703d5667b8202a"
+    },
+    {
+      "name": "healthy-1.jpg",
+      "class_id": "healthy",
+      "role": "reference",
+      "path": "raw/color/Tomato___healthy/e545c1a3-4e0a-4951-be42-4d41a14441d7___GH_HL Leaf 211.JPG",
+      "sha256": "38ffa9c86053be2f3744d62fb6241e065851fd86251f67e9fc222570a1c5da20"
+    },
+    {
+      "name": "healthy-2.jpg",
+      "class_id": "healthy",
+      "role": "reference",
+      "path": "raw/color/Tomato___healthy/0576ef4b-c843-4dfb-b148-c917f7d605b7___GH_HL Leaf 299.JPG",
+      "sha256": "d6b3f77e498884372f4fe3dc52e28affb79e63c0bd1a80633eae86599027453b"
+    },
+    {
+      "name": "healthy-3.jpg",
+      "class_id": "healthy",
+      "role": "reference",
+      "path": "raw/color/Tomato___healthy/cea3c7e9-94d8-4f97-bd50-e19a428c5162___RS_HL 0013.JPG",
+      "sha256": "3821aa0dc7fed862d0731c6163db354f7ce91062f9e72afdab00af0cf5f833ba"
+    },
+    {
+      "name": "healthy-4.jpg",
+      "class_id": "healthy",
+      "role": "reference",
+      "path": "raw/color/Tomato___healthy/9d447b38-bd33-46f0-880b-324481fbae19___RS_HL 0366.JPG",
+      "sha256": "3e472d7b454889cb81f93d969fa98db735f6e33434cdfe88e62e0e5c31af2454"
+    },
+    {
+      "name": "healthy-5.jpg",
+      "class_id": "healthy",
+      "role": "reference",
+      "path": "raw/color/Tomato___healthy/1479f22a-c0d6-4dac-a752-578f575f276d___GH_HL Leaf 173.5.JPG",
+      "sha256": "0e82831d8182f08b77f387b0a87e391fb407c588e651398d198fc7f3444322e6"
+    },
+    {
+      "name": "healthy-6.jpg",
+      "class_id": "healthy",
+      "role": "reference",
+      "path": "raw/color/Tomato___healthy/54bb7e75-5b69-4777-ad28-6a676e5fd46d___RS_HL 9631.JPG",
+      "sha256": "308f8368a369f13c878ab0c4a53d134ec55f040c667663141cb2b06c1bcae795"
+    },
+    {
+      "name": "early_blight-0.jpg",
+      "class_id": "early_blight",
+      "role": "smoke",
+      "path": "raw/color/Tomato___Early_blight/bac5677d-59b4-4183-839f-24860287ed6a___RS_Erly.B 9503.JPG",
+      "sha256": "e19a95f88dbb7ab97c3382df1b6f58ae02ce8dfc5fcf624cf26837f6e11a3e74"
+    },
+    {
+      "name": "early_blight-1.jpg",
+      "class_id": "early_blight",
+      "role": "reference",
+      "path": "raw/color/Tomato___Early_blight/5390d8c0-5781-47cf-8d0a-482e000a01f3___RS_Erly.B 7400.JPG",
+      "sha256": "7d2ca214c83e649dcc75cb951689abcc0e9305a9b103697ffba67ff91a7115fa"
+    },
+    {
+      "name": "early_blight-2.jpg",
+      "class_id": "early_blight",
+      "role": "reference",
+      "path": "raw/color/Tomato___Early_blight/04747279-48b2-4ce1-932b-e511424beb6b___RS_Erly.B 8240.JPG",
+      "sha256": "6d212f360c48da8c6f6563291b60e60bd5c215f981320adde51c6bf6bdddb855"
+    },
+    {
+      "name": "early_blight-3.jpg",
+      "class_id": "early_blight",
+      "role": "reference",
+      "path": "raw/color/Tomato___Early_blight/d96c3244-39ec-4188-9870-a6e32aad81d6___RS_Erly.B 7540.JPG",
+      "sha256": "bacf9089b0f87c78019be5cddedbd78c2c500723ba9792cd982e071845311c55"
+    },
+    {
+      "name": "early_blight-4.jpg",
+      "class_id": "early_blight",
+      "role": "reference",
+      "path": "raw/color/Tomato___Early_blight/d8754b7f-53a4-4e69-8f54-1ec9f7581799___RS_Erly.B 6436.JPG",
+      "sha256": "3abb8dc5466c587d74f2b409f4af25cf229265630650d1dda18e52325f6cac2a"
+    },
+    {
+      "name": "early_blight-5.jpg",
+      "class_id": "early_blight",
+      "role": "reference",
+      "path": "raw/color/Tomato___Early_blight/f62e84ae-2bd4-4b15-918a-639c0470c25d___RS_Erly.B 7761.JPG",
+      "sha256": "79cf62e2b143f111553f6b2404e7ce65b982d75ba4c07a5dcb08aa048cc05452"
+    },
+    {
+      "name": "early_blight-6.jpg",
+      "class_id": "early_blight",
+      "role": "reference",
+      "path": "raw/color/Tomato___Early_blight/17a09abf-ee69-4d46-ac80-f8608d799b19___RS_Erly.B 7451.JPG",
+      "sha256": "c6e097aa10ba6893070b927f594344ffc843285b3b7b0d9b84c8636dd432f2f2"
+    },
+    {
+      "name": "late_blight-0.jpg",
+      "class_id": "late_blight",
+      "role": "smoke",
+      "path": "raw/color/Tomato___Late_blight/2df8ffd2-e986-46cf-93bf-f271921701c2___RS_Late.B 5441.JPG",
+      "sha256": "c72f9ec8cc43210bfb9ea4d588a45962d28d3cb482701ebe04485494c4f20142"
+    },
+    {
+      "name": "late_blight-1.jpg",
+      "class_id": "late_blight",
+      "role": "reference",
+      "path": "raw/color/Tomato___Late_blight/008ebb44-eb77-4843-b621-4b88b5df7d43___RS_Late.B 5188.JPG",
+      "sha256": "70b1ba8718a4d1ef490adbced041915bf6a711c35751af8e059de3f5503c829b"
+    },
+    {
+      "name": "late_blight-2.jpg",
+      "class_id": "late_blight",
+      "role": "reference",
+      "path": "raw/color/Tomato___Late_blight/9a1a1ad7-f715-40a5-b136-0e0d1618ef60___RS_Late.B 6120.JPG",
+      "sha256": "82e68984383cbe646992be203b4651e50538faf0e8fb8a6c4e2de00480da8bf2"
+    },
+    {
+      "name": "late_blight-3.jpg",
+      "class_id": "late_blight",
+      "role": "reference",
+      "path": "raw/color/Tomato___Late_blight/03a0f11e-9d47-49c4-ba45-773b8aa9f2e1___GHLB2 Leaf 8767.JPG",
+      "sha256": "32469f014c4e41d8e518bd55f6fa44b7739d6cb933dae74fd6072a9901a99ce6"
+    },
+    {
+      "name": "late_blight-4.jpg",
+      "class_id": "late_blight",
+      "role": "reference",
+      "path": "raw/color/Tomato___Late_blight/80817b48-d9dc-4b29-b6ac-1f7bb58e3d00___RS_Late.B 4833.JPG",
+      "sha256": "ffc04750e57fe3807e4e248385ffc695659edf35668634b78650435fdb9cdcbb"
+    },
+    {
+      "name": "late_blight-5.jpg",
+      "class_id": "late_blight",
+      "role": "reference",
+      "path": "raw/color/Tomato___Late_blight/bcd17890-dd3b-41c2-ab28-39ff0bb60610___RS_Late.B 5115.JPG",
+      "sha256": "9ee899094263522256792b6a4e37eef73a0660cecee6bc5149483205f6e44234"
+    },
+    {
+      "name": "late_blight-6.jpg",
+      "class_id": "late_blight",
+      "role": "reference",
+      "path": "raw/color/Tomato___Late_blight/06f7c4e6-abd5-4399-9083-ed241a9c4bab___RS_Late.B 5407.JPG",
+      "sha256": "ec3ae481aa9fe628f223e66ac1d150c63705296ea537cff5bc47c8d74c6cb961"
+    },
+    {
+      "name": "leaf_mold-0.jpg",
+      "class_id": "leaf_mold",
+      "role": "smoke",
+      "path": "raw/color/Tomato___Leaf_Mold/9622ac01-44eb-46b1-99cf-811d655ad6a8___Crnl_L.Mold 8801.JPG",
+      "sha256": "3f4aeda816147501c2b95a0e2b203181dccb7f284257600f421bd36cb0db1b2b"
+    },
+    {
+      "name": "leaf_mold-1.jpg",
+      "class_id": "leaf_mold",
+      "role": "reference",
+      "path": "raw/color/Tomato___Leaf_Mold/2715ba21-6d2a-485a-bd10-ea6e8177250d___Crnl_L.Mold 6863.JPG",
+      "sha256": "e70f9fc069cd45359773cba96c328a147bb90fdbf805042cb6ae1ec4578bc78d"
+    },
+    {
+      "name": "leaf_mold-2.jpg",
+      "class_id": "leaf_mold",
+      "role": "reference",
+      "path": "raw/color/Tomato___Leaf_Mold/4a46bb5d-fbbc-4607-82f0-ed5b98da8a9b___Crnl_L.Mold 6721.JPG",
+      "sha256": "1f6e8f99f08287ee4badd3d3d50a044664a0049dfa568a379686d508bedf8497"
+    },
+    {
+      "name": "leaf_mold-3.jpg",
+      "class_id": "leaf_mold",
+      "role": "reference",
+      "path": "raw/color/Tomato___Leaf_Mold/9829462d-ce9d-4f1e-a44c-bb586a4a5f83___Crnl_L.Mold 6948.JPG",
+      "sha256": "984209c743642b3439b0d96accf662732bcbec8958de0cf92eda7115ff55b11e"
+    },
+    {
+      "name": "leaf_mold-4.jpg",
+      "class_id": "leaf_mold",
+      "role": "reference",
+      "path": "raw/color/Tomato___Leaf_Mold/f519ceb3-e49b-4be9-81fa-20fea299b49e___Crnl_L.Mold 9088.JPG",
+      "sha256": "c31abd2097de891ed9da2fa64f0d77a227e20699a74e7c177a2b6a0802d1ffee"
+    },
+    {
+      "name": "leaf_mold-5.jpg",
+      "class_id": "leaf_mold",
+      "role": "reference",
+      "path": "raw/color/Tomato___Leaf_Mold/22cb45f2-6368-4e94-8deb-939d1f6b85ca___Crnl_L.Mold 7084.JPG",
+      "sha256": "71679e0b28de3c29d6609949eab6c3cb6312ea0130b0814466e9915b89e8176e"
+    },
+    {
+      "name": "leaf_mold-6.jpg",
+      "class_id": "leaf_mold",
+      "role": "reference",
+      "path": "raw/color/Tomato___Leaf_Mold/f75e6248-4f29-42d7-877f-14f3024a7fd7___Crnl_L.Mold 6896.JPG",
+      "sha256": "3c3817d57fa1e4b2097c7d1af2823eeaa655ec060b85d44cd1d81f76e50c02dc"
+    }
+  ]
+}

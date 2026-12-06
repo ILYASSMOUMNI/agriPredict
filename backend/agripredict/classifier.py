@@ -4,7 +4,7 @@ from io import BytesIO
 from pathlib import Path
 from typing import Protocol
 
-from PIL import Image, ImageOps, UnidentifiedImageError
+from PIL import Image, ImageDraw, ImageOps, UnidentifiedImageError
 
 from .contract import CLASSES, IMAGE_SIZE, MEAN, STD, model_crop
 from .schemas import ModelManifest, ModelStatus
@@ -71,15 +71,18 @@ class OnnxClassifier:
         self.std = np.array(STD, dtype=np.float32)
         self.status = ModelStatus(mode="trained", name=self.manifest.name, version=self.manifest.version)
 
-    def predict(self, image: Image.Image) -> Prediction:
+    def _scores(self, crop: Image.Image):
         np = self.np
-        pixels = np.asarray(model_crop(image), dtype=np.float32) / 255.0
+        pixels = np.asarray(crop, dtype=np.float32) / 255.0
         batch = ((pixels - self.mean) / self.std).transpose(2, 0, 1)[None, ...]
         (logits,) = self.session.run(None, {self.input_name: np.ascontiguousarray(batch)})
         if logits.shape != (1, len(CLASSES)) or not np.isfinite(logits).all():
             raise RuntimeError("Sortie invalide du modèle.")
         scores = np.exp(logits[0] - logits.max())
-        scores /= scores.sum()
+        return scores / scores.sum()
+
+    def predict(self, image: Image.Image) -> Prediction:
+        scores = self._scores(model_crop(image))
         index = int(scores.argmax())
         confidence = float(scores[index])
         return Prediction(
@@ -87,4 +90,29 @@ class OnnxClassifier:
             confidence,
             confidence < self.manifest.confidence_threshold,
         )
+
+    def explain(self, cropped_png: bytes, class_id: str) -> bytes:
+        with Image.open(BytesIO(cropped_png)) as opened:
+            crop = opened.convert("RGB")
+        index = self.manifest.class_ids.index(class_id)
+        baseline = float(self._scores(crop)[index])
+        step = IMAGE_SIZE // 4
+        overlay = Image.new("RGBA", crop.size, (0, 0, 0, 0))
+        mask = Image.new("RGB", (step, step), tuple(round(value * 255) for value in MEAN))
+        draw = ImageDraw.Draw(overlay)
+        changes = []
+        for y in range(0, IMAGE_SIZE, step):
+            for x in range(0, IMAGE_SIZE, step):
+                altered = crop.copy()
+                altered.paste(mask, (x, y))
+                drop = max(0.0, baseline - float(self._scores(altered)[index]))
+                changes.append((x, y, drop))
+        peak = max(drop for _, _, drop in changes)
+        if peak >= 0.001:
+            for x, y, drop in changes:
+                opacity = round((drop / peak) * 195)
+                draw.rectangle((x, y, x + step - 1, y + step - 1), fill=(231, 107, 35, opacity))
+        output = BytesIO()
+        Image.alpha_composite(crop.convert("RGBA"), overlay).convert("RGB").save(output, "PNG")
+        return output.getvalue()
 

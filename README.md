@@ -2,6 +2,14 @@
 
 Projet académique MLOps pour l’analyse de feuilles de tomate. Une interface React et une app Flutter utilisent la même API FastAPI pour envoyer une photo, afficher une prédiction et retrouver l’analyse par parcelle dans l’historique. Les résultats indiquent la version du modèle.
 
+## Déclaration d’usage de l’IA et sources
+
+L’assistant IA OpenAI Codex a servi à choisir l’architecture et les modèles candidats, à préparer le notebook Colab et les scripts d’entraînement, à écrire la première version de l’API et des interfaces React et Flutter, puis à mettre en place les tests, GitHub Actions et cette documentation. L’équipe reste responsable du code livré, de sa vérification et de son explication à la soutenance.
+
+Le notebook a été écrit pour AgriPredict. La modélisation s’appuie sur les images publiques de [PlantVillage](https://huggingface.co/datasets/mohanty/PlantVillage), les poids ImageNet de [ConvNeXt-Base dans Torchvision](https://docs.pytorch.org/vision/stable/models/generated/torchvision.models.convnext_base.html) et les poids [DINOv3 ViT-L/16 publiés par Meta](https://huggingface.co/facebook/dinov3-vitl16-pretrain-lvd1689m).
+
+Les tests utilisent des images synthétiques. Pour les démonstrations, utiliser des photos de feuilles publiques ou sans personne identifiable et des noms de parcelles fictifs. Les jeux de données, l’historique local et les artefacts de modèles restent hors de Git.
+
 ## Tester sur Windows
 
 ### API locale
@@ -56,6 +64,47 @@ flutter run -d chrome --web-port=8080
 ```
 
 Pour joindre une API distante depuis Flutter, passer `--dart-define=API_BASE_URL=https://ton-api`. Si nécessaire, renseigner les origines web autorisées côté API dans `AGRIPREDICT_CORS_ORIGINS`.
+
+## Suivre les analyses et les parcelles
+
+- Créer une parcelle sous **Parcelles**. Lors d’une analyse, renseigner le nom de cette parcelle ou le renseigner plus tard dans la fiche d’analyse.
+- Ouvrir une **fiche de suivi** depuis le résultat ou l’historique pour ajouter une note, passer l’observation à **À surveiller** ou **Clôturée**, ou télécharger le rapport PDF.
+- Dans une parcelle, cocher deux observations pour comparer leurs photos et leurs notes. La répartition des prédictions utilise les observations récentes dont le score dépasse le seuil du modèle.
+- Pour une analyse avec photo, l’explication masque successivement 16 zones du recadrage utilisé par le modèle. La couleur traduit la baisse relative du score de la classe prédite sur cette image. [Méthode de sensibilité par occlusion](https://arxiv.org/abs/1311.2901)
+- La **fiche modèle** sur le web affiche l’évaluation interne de la version active. Placer le fichier `evaluation.json` de l’expérience à côté du manifeste du modèle. Le champ `model_version` doit correspondre à `version` du manifeste.
+- La comparaison ConvNeXt/DINOv3 s’affiche lorsque les rapports sont présents dans `artifacts/convnext-training/evaluation.json` et `artifacts/dinov3-training/evaluation.json`. Elle présente les F1 macro et le nombre d’erreurs sur le test interne.
+
+Les nouvelles analyses manuelles conservent un aperçu de la photo dans la base locale. Les anciennes analyses restent consultables et peuvent recevoir des notes de suivi. Pour la démonstration, utiliser les photos publiques et les parcelles fictives.
+
+## Surveiller une parcelle par caméra
+
+Orienter la caméra vers une feuille de tomate à portée de l’objectif. Chaque caméra a un identifiant unique. L’API déclenche une suspicion après trois captures successives qui indiquent la même maladie avec un score suffisant. Une capture saine ou incertaine interrompt la série. Pour une même caméra et une même maladie, le délai entre deux alertes est de 30 minutes. Les alertes s’affichent dans React et dans l’onglet **Alertes** de Flutter. Le marquage comme lu est partagé dans cette installation locale.
+
+### Webcam dans React
+
+Sur la page locale, ouvrir **Surveillance**, saisir la parcelle et cliquer sur **Connecter la webcam**. Le navigateur demande l’autorisation et capture une image toutes les 15 secondes tant que l’onglet reste actif. Le bouton **Activer les notifications Windows** permet d’afficher les nouvelles alertes sur le bureau pendant que la page est ouverte.
+
+### Webcam USB ou caméra IP en continu
+
+Lancer l’agent sur le PC relié à la caméra avec l’API démarrée. L’agent fonctionne tant que le terminal et le PC restent actifs.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -e './backend[camera]'
+$env:AGRIPREDICT_CAMERA_SOURCE = '0'
+.\.venv\Scripts\python.exe -m agripredict.camera_agent --camera serre-2 --plot 'Serre 2'
+```
+
+Pour une caméra IP, donner son adresse RTSP locale dans `AGRIPREDICT_CAMERA_SOURCE`. Conserver les éventuels identifiants RTSP dans l’environnement du terminal. Par défaut, l’agent analyse une image toutes les 30 secondes. L’option `--interval` règle cette fréquence. L’option `--api` change l’adresse du serveur.
+
+### Démonstration sans caméra
+
+Avec l’API en mode simulation, envoyer une photo de test trois fois à une seconde d’intervalle.
+
+```powershell
+.\.venv\Scripts\python.exe -m agripredict.camera_agent --camera demo-serre --plot 'Serre démo' --demo-image 'C:\chemin\feuille.jpg' --interval 1 --max-frames 3
+```
+
+L’alerte porte la mention **Simulation**. Pour répéter aussitôt la démonstration, utiliser un nouvel identifiant de caméra. Flutter actualise les alertes lorsque l’application est ouverte. Une notification système sur Android quand l’application est fermée demandera une configuration push, par exemple Firebase Cloud Messaging. Les captures sont analysées dans l’API. Les statuts et les alertes sont conservés en base.
 
 ## Entraîner sur Google Colab
 

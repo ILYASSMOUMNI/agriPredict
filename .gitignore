@@ -21,6 +21,9 @@ mlartifacts/
 *.onnx
 *.pt
 *.pth
+drive-download-*.zip
+/model.zip
+*.crdownload
 .ipynb_checkpoints/
 WhatsApp Image*.jpeg
 
