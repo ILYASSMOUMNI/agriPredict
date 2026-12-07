@@ -4,7 +4,7 @@ Projet académique MLOps pour l’analyse de feuilles de tomate. Une interface R
 
 ## Déclaration d’usage de l’IA et sources
 
-L’assistant IA OpenAI Codex a servi à choisir l’architecture et les modèles candidats, à préparer le notebook Colab et les scripts d’entraînement, à écrire la première version de l’API et des interfaces React et Flutter, puis à mettre en place les tests, GitHub Actions et cette documentation. L’équipe reste responsable du code livré, de sa vérification et de son explication à la soutenance.
+L’assistant IA OpenAI Codex a servi à choisir l’architecture et les modèles candidats, à préparer le notebook Colab et les scripts d’entraînement, à développer l’API et les interfaces React et Flutter, puis à mettre en place la reproduction DVC, la promotion MLflow, le suivi de dérive, les tests, GitHub Actions et cette documentation. L’équipe reste responsable du code livré, de sa vérification et de son explication à la soutenance.
 
 Le notebook a été écrit pour AgriPredict. La modélisation s’appuie sur les images publiques de [PlantVillage](https://huggingface.co/datasets/mohanty/PlantVillage), les poids ImageNet de [ConvNeXt-Base dans Torchvision](https://docs.pytorch.org/vision/stable/models/generated/torchvision.models.convnext_base.html) et les poids [DINOv3 ViT-L/16 publiés par Meta](https://huggingface.co/facebook/dinov3-vitl16-pretrain-lvd1689m).
 
@@ -119,6 +119,34 @@ Pour consulter MLflow plus tard, récupérer la base et les artefacts de l’exp
 ## Vérifications et GitHub
 
 Le workflow [GitHub Actions](.github/workflows/ci.yml) lance les tests API et Flutter, la compilation des interfaces et la construction de l’image Docker. Il publie aussi un APK Android de débogage comme artefact de la vérification. Les données, les exports de modèles et les références visuelles locales sont ignorés par Git.
+
+## Démonstration MLOps
+
+Installer les outils dans le même environnement que l’API. Ces commandes PowerShell se lancent à la racine du projet. Les fichiers d’export de ConvNeXt doivent être dans `artifacts/model/` et les rapports Colab dans `artifacts/convnext-training/` et `artifacts/dinov3-training/`.
+
+```powershell
+$env:PATH = (Resolve-Path .venv/Scripts).Path + [IO.Path]::PathSeparator + $env:PATH
+python -m pip install -e './backend[inference,ops]'
+dvc repro
+python -m agripredict.registry import-runs
+python -m agripredict.registry register
+python -m agripredict.registry promote --version 1
+python -m agripredict.registry status
+```
+
+`dvc repro` récupère 28 photos publiques épinglées par révision et SHA-256, charge l’export ONNX et vérifie une photo indépendante par classe. Les 24 autres photos de groupes distincts servent à la référence de luminosité. Ce contrôle court est celui de la soutenance. Le réentraînement sur le jeu complet reste exécutable dans Colab.
+
+Avec les photos déjà préparées, `dvc repro --force --single-item check_release` rejoue le contrôle ONNX en direct.
+
+Dans MLflow, sélectionner l’expérience **AgriPredict · Comparaison Colab** pour comparer les deux évaluations importées. Dans le registre **AgriPredict-Tomate**, l’alias `champion` indique la version promue. Utiliser le numéro affiché par `register` si le registre contient déjà des versions. La promotion vérifie le paquet et écrit le pointeur de déploiement. Redémarrer l’API pour charger ce paquet. Une autre version enregistrée peut être activée avec la même commande de promotion et son numéro.
+
+```powershell
+mlflow server --backend-store-uri sqlite:///artifacts/operations/mlflow.db --host 127.0.0.1 --port 5001
+```
+
+Dans l’application web, ouvrir **MLOps**, cliquer sur **Lot témoin**, puis sur **Simuler des photos sombres**. Le journal conserve ces résultats. Le graphique compare la distribution de luminosité moyenne. L’alerte se déclenche à une distance de Jensen–Shannon de 0,15 avec au minimum 12 captures. Ces réglages et la référence PlantVillage servent à la démonstration. Pour un suivi terrain, constituer une référence par environnement de prise de vue et mesurer le rappel sur des données annotées. [Distance de Jensen–Shannon](https://docs.scipy.org/doc/scipy/reference/generated/scipy.spatial.distance.jensenshannon.html)
+
+## Publier le code sur GitHub
 
 Après avoir créé un dépôt GitHub vide, lancer ces commandes à la racine et remplacer l’adresse par celle du dépôt.
 

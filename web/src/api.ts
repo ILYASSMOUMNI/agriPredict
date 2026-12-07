@@ -53,6 +53,35 @@ export type ModelBenchmark = {
   test_images: number;
   test_errors: number;
 };
+export type DriftReading = {
+  status: "unavailable" | "pending" | "normal" | "alert";
+  threshold: number;
+  minimum_samples: number;
+  distance: number | null;
+  reference_count: number;
+  sample_count: number;
+  reference_bins: number[];
+  sample_bins: number[];
+};
+export type DriftScenario = "control" | "dark";
+export type DriftSimulation = {
+  id: string;
+  created_at: string;
+  scenario: DriftScenario;
+  reading: DriftReading;
+};
+export type OperationsStatus = {
+  serving: Model;
+  deployment: { registry_version: string; model_version: string } | null;
+  release_check: {
+    model_name: string;
+    model_version: string;
+    passed: boolean;
+    examples: { expected: string; predicted: string; uncertain: boolean }[];
+  } | null;
+  drift: DriftReading;
+  simulations: DriftSimulation[];
+};
 
 const api = (import.meta.env.VITE_API_URL || "http://127.0.0.1:8000").replace(/\/$/, "");
 const resource = (path: string) => `${api}/api/v1/${path}`;
@@ -98,6 +127,9 @@ export const loadExplanation = async (id: string) =>
   (await responseFor(`diagnoses/${id}/explanation`, { signal: AbortSignal.timeout(60_000) })).blob();
 export const getEvaluation = () => request<Evaluation | null>("model/evaluation");
 export const getModelComparison = () => request<ModelBenchmark[]>("model/comparison");
+export const getOperations = () => request<OperationsStatus>("operations");
+export const simulateDrift = (scenario: DriftScenario) =>
+  request<DriftSimulation>(`operations/drift/${scenario}`, { method: "POST" });
 export const getCameras = () => request<Camera[]>("cameras");
 export const getAlerts = () => request<CameraAlert[]>("alerts");
 export const markAlertRead = (id: string) => request<CameraAlert>(`alerts/${id}/read`, { method: "POST" });

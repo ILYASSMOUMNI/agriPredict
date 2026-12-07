@@ -6,6 +6,7 @@ from sqlalchemy import Column, String, Table, Text, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
+from .drift import Monitor
 from .schemas import CameraAlert, CameraCapture, CameraStatus, Diagnosis
 from .storage import History
 
@@ -73,8 +74,9 @@ class CameraState(BaseModel):
 
 
 class Surveillance:
-    def __init__(self, history: History):
+    def __init__(self, history: History, monitor: Monitor | None = None):
         self.engine = history.engine
+        self.monitor = monitor
         self.cameras = Table(
             "cameras",
             history.metadata,
@@ -90,7 +92,9 @@ class Surveillance:
             Column("payload", Text, nullable=False),
         )
 
-    def record(self, camera_id: str, captured_at: datetime, diagnosis: Diagnosis) -> CameraCapture:
+    def record(
+        self, camera_id: str, captured_at: datetime, diagnosis: Diagnosis, brightness: float | None = None
+    ) -> CameraCapture:
         upsert = sqlite_insert if self.engine.dialect.name == "sqlite" else postgres_insert
         with self.engine.begin() as connection:
             connection.execute(upsert(self.cameras).values(
@@ -98,6 +102,7 @@ class Surveillance:
             ).on_conflict_do_nothing(index_elements=["id"]))
             query = select(self.cameras.c.payload).where(self.cameras.c.id == camera_id).with_for_update()
             state = CameraState.model_validate_json(connection.execute(query).scalar_one())
+            accepted = state.camera is None or captured_at > state.camera.last_capture
             result = state.record(camera_id, captured_at, diagnosis)
             connection.execute(
                 update(self.cameras).where(self.cameras.c.id == camera_id).values(payload=state.model_dump_json())
@@ -108,6 +113,8 @@ class Surveillance:
                     created_at=result.alert.created_at.isoformat(),
                     payload=result.alert.model_dump_json(),
                 ))
+            if accepted and self.monitor and brightness is not None:
+                self.monitor.add_capture(connection, diagnosis, brightness)
             return result
 
     def camera_statuses(self) -> list[CameraStatus]:

@@ -132,6 +132,30 @@ figcaption { font-size: .78rem; color: var(--muted); margin-top: 7px; }
 .matrix th { font-size: .74rem; white-space: normal; }
 .matrix td { font-variant-numeric: tabular-nums; }
 .matrix-match { background: #e9f1e5; font-weight: 700; }
+.ops-grid, .ops-body { display: grid; gap: 14px; }
+.ops-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.ops-body { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 22px; }
+.ops-card, .ops-response { background: #f3f6ee; padding: 16px; border-radius: 12px; }
+.ops-card svg { color: var(--green); }
+.ops-card h3, .ops-body h3, .ops-response h3 { margin: 5px 0 8px; font-size: 1rem; }
+.ops-card p { margin: 8px 0 0; }
+.ops-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.drift-status { display: flex; flex-wrap: wrap; align-items: center; gap: 7px 11px; border-radius: 9px; background: #ecf2e7; padding: 10px 12px; font-size: .89rem; }
+.drift-status.alert { background: #f9e9db; color: #742d16; }
+.drift-chart { margin: 14px 0; }
+.drift-chart figcaption { font-weight: 700; }
+.drift-legend { display: flex; gap: 13px; margin-block: 9px; font-size: .78rem; color: var(--muted); }
+.drift-legend i { display: inline-block; width: 11px; height: 11px; border-radius: 2px; margin-right: 4px; background: #9eb590; }
+.drift-legend span:nth-child(2) i { background: #245940; }
+.drift-columns { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 3px; text-align: center; }
+.drift-bars { height: 102px; display: flex; align-items: flex-end; justify-content: center; gap: 3px; border-bottom: 1px solid var(--border); }
+.drift-bars span { width: 32%; background: #9eb590; border-radius: 3px 3px 0 0; }
+.drift-bars span:nth-child(2) { background: #245940; }
+.drift-column small { font-size: .68rem; color: var(--muted); white-space: nowrap; }
+.ops-events p { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 3px 8px; margin: 7px 0; font-size: .79rem; }
+.ops-events span { color: var(--muted); }
+.ops-response { margin-top: 14px; }
+.ops-response li { margin: 6px 0; }
 nav { flex-wrap: wrap; }
 @media (max-width: 720px) {
   main { padding-block: 35px; }
@@ -140,7 +164,7 @@ nav { flex-wrap: wrap; }
   nav { font-size: .83rem; }
   nav svg { display: none; }
   .surveillance-grid { grid-template-columns: 1fr; }
-  .form-columns, .plot-grid { grid-template-columns: 1fr; }
+  .form-columns, .plot-grid, .ops-grid, .ops-body { grid-template-columns: 1fr; }
 }
 @media (max-width: 420px) {
   .topbar-content { align-items: flex-start; flex-direction: column; gap: 10px; padding-block: 12px; }

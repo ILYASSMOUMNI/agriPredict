@@ -1,0 +1,30 @@
+stages:
+  prepare_fixtures:
+    cmd: python -m agripredict.release prepare
+    deps:
+      - training/release-fixtures.json
+      - backend/agripredict/release.py
+    outs:
+      - artifacts/operations/fixtures
+
+  check_release:
+    cmd: python -m agripredict.release check
+    deps:
+      - artifacts/model/model.onnx
+      - artifacts/model/manifest.json
+      - artifacts/operations/fixtures
+      - backend/agripredict/release.py
+      - backend/agripredict/classifier.py
+      - backend/agripredict/contract.py
+      - backend/agripredict/schemas.py
+    outs:
+      - artifacts/operations/release-check.json
+
+  build_drift_reference:
+    cmd: python -m agripredict.release reference
+    deps:
+      - artifacts/operations/fixtures
+      - backend/agripredict/release.py
+      - backend/agripredict/drift.py
+    outs:
+      - artifacts/operations/reference.json

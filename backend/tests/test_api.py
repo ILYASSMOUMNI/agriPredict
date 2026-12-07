@@ -87,6 +87,11 @@ def test_onnx_result_includes_version_and_uncertainty(tmp_path, photo):
         }),
         encoding="utf-8",
     )
+    operations = tmp_path / "operations"
+    operations.mkdir()
+    (operations / "reference.json").write_text(json.dumps({
+        "source": "fixture", "revision": "fixture", "brightness": [0.55] * 24,
+    }), encoding="utf-8")
     app = create_app(database_url=f"sqlite:///{tmp_path / 'history.db'}", model_directory=directory)
     with TestClient(app) as client:
         response = client.post("/api/v1/diagnoses", files={"image": photo})
@@ -96,6 +101,16 @@ def test_onnx_result_includes_version_and_uncertainty(tmp_path, photo):
         assert row["class_id"] == "early_blight"
         assert row["uncertain"] is True
         assert 0.25 < row["confidence"] < 0.65
+        timestamp = datetime.now(UTC).isoformat()
+        for _ in range(2):
+            capture = client.post(
+                "/api/v1/cameras/test-camera/frames", files={"image": photo},
+                data={"captured_at": timestamp},
+            )
+            assert capture.status_code == 200
+        drift = client.get("/api/v1/operations").json()["drift"]
+        assert drift["sample_count"] == 2
+        assert drift["status"] == "pending"
 
 
 def test_camera_alerts_after_three_observations_and_persist(tmp_path, photo):

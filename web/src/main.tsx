@@ -1,9 +1,10 @@
-import { ArrowRight, BarChart3, FlaskConical, History, ImagePlus, Leaf, MapPin, ScanLine, Video, X } from "lucide-react";
+import { Activity, ArrowRight, BarChart3, FlaskConical, History, ImagePlus, Leaf, MapPin, ScanLine, Video, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { analyze, getHistory, getModel, getPlots, type Diagnosis, type Model, type Plot } from "./api";
 import { AnalysisDialog, dateText, ModelCard, PlotWorkspace, scoreText } from "./followup";
 import { Surveillance } from "./surveillance";
+import { Operations } from "./operations";
 import "./style.css";
 
 function App() {
@@ -95,6 +96,7 @@ function App() {
             <a href="#parcelles"><MapPin aria-hidden /> Parcelles</a>
             <a href="#surveillance"><Video aria-hidden /> Surveillance</a>
             <a href="#modele"><BarChart3 aria-hidden /> Modèle</a>
+            <a href="#mlops"><Activity aria-hidden /> MLOps</a>
           </nav>
         </div>
       </header>
@@ -204,6 +206,7 @@ function App() {
         <PlotWorkspace plots={plots} refreshKey={refreshKey} onCreate={item => setPlots(items => [...items, item])} onOpen={setOpened} />
         <Surveillance model={model} />
         <ModelCard model={model} />
+        <Operations />
       </main>
       {opened && <AnalysisDialog key={opened} id={opened} plots={plots} activeModel={model} onClose={() => setOpened("")}
         onSaved={item => {

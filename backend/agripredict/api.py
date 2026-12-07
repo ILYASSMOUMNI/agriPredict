@@ -13,7 +13,9 @@ from PIL import Image
 from .benchmark import load_benchmarks
 from .classifier import MAX_BYTES, Classifier, DemoClassifier, OnnxClassifier, decode_image
 from .contract import CLASSES
+from .drift import DriftSimulation, Monitor, measure_light
 from .followup import FollowUp, PlotExists
+from .release import ReleaseCheck, deployment_directory, read_deployment
 from .reports import analysis_report
 from .schemas import (
     AnalysisDetail, CameraAlert, CameraCapture, CameraStatus, Diagnosis, Evaluation,
@@ -32,9 +34,14 @@ def create_app(
     mode: Literal["trained", "demo"] | None = None,
 ) -> FastAPI:
     history = History(database_url or os.getenv("AGRIPREDICT_DATABASE_URL", "sqlite:///data/agripredict.db"))
-    followup = FollowUp(history)
-    surveillance = Surveillance(history)
-    path = model_directory or FilePath(os.getenv("AGRIPREDICT_MODEL_DIR", "artifacts/model"))
+    configured_directory = os.getenv("AGRIPREDICT_MODEL_DIR")
+    override = model_directory or (FilePath(configured_directory) if configured_directory else None)
+    artifact_root = override.parent if override is not None else FilePath(os.getenv("AGRIPREDICT_ARTIFACT_ROOT", "artifacts"))
+    path = override or artifact_root / "model"
+    operations = artifact_root / "operations"
+    monitor = Monitor(history, operations / "reference.json")
+    followup = FollowUp(history, monitor)
+    surveillance = Surveillance(history, monitor)
     configured_mode = mode or os.getenv("AGRIPREDICT_MODE", "trained")
     if configured_mode not in {"trained", "demo"}:
         raise ValueError("AGRIPREDICT_MODE doit valoir trained ou demo.")
@@ -42,14 +49,20 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        nonlocal classifier
+        nonlocal classifier, path
         history.initialize()
         try:
             if configured_mode == "demo":
                 classifier = DemoClassifier()
-            elif path.exists():
+            else:
                 try:
-                    classifier = OnnxClassifier(path)
+                    deployment = read_deployment(artifact_root) if override is None else None
+                    path = deployment_directory(artifact_root, deployment) if deployment else (override or artifact_root / "model")
+                    if path.exists():
+                        loaded = OnnxClassifier(path)
+                        if deployment and loaded.status.version != deployment.model_version:
+                            raise ValueError("Le modèle chargé diffère de la version déployée.")
+                        classifier = loaded
                 except Exception:
                     logger.exception("Impossible de charger l’artefact du modèle %s.", path)
             yield
@@ -93,7 +106,40 @@ def create_app(
 
     @app.get("/api/v1/model/comparison", response_model=list[ModelBenchmark])
     def model_comparison():
-        return load_benchmarks(path.parent)
+        return load_benchmarks(artifact_root)
+
+    @app.get("/api/v1/operations")
+    def operations_status():
+        try:
+            deployment = read_deployment(artifact_root)
+        except (OSError, ValueError):
+            deployment = None
+        try:
+            release_check = ReleaseCheck.model_validate_json(
+                (operations / "release-check.json").read_text(encoding="utf-8")
+            )
+        except (OSError, ValueError):
+            release_check = None
+        model = model_status()
+        check_is_current = (
+            release_check is not None and isinstance(classifier, OnnxClassifier)
+            and release_check.model_version == model.version
+            and release_check.onnx_sha256 == classifier.manifest.onnx_sha256
+        )
+        return {
+            "serving": model,
+            "deployment": deployment,
+            "release_check": release_check if check_is_current else None,
+            "drift": monitor.live(model.version if model.mode == "trained" else None),
+            "simulations": monitor.recent_simulations(),
+        }
+
+    @app.post("/api/v1/operations/drift/{scenario}", response_model=DriftSimulation, status_code=201)
+    def simulate_drift(scenario: Literal["control", "dark"]):
+        simulation = monitor.simulate(scenario)
+        if simulation is None:
+            raise HTTPException(409, "Préparez la référence avec dvc repro.")
+        return simulation
 
     @app.get("/api/v1/diagnoses", response_model=list[Diagnosis])
     def recent(limit: Annotated[int, Query(ge=1, le=100)] = 30):
@@ -219,8 +265,9 @@ def create_app(
         now = datetime.now(UTC)
         if not now - timedelta(minutes=10) <= captured_at <= now + timedelta(seconds=30):
             raise HTTPException(422, "L’horodatage de la capture est trop éloigné de celui du serveur.")
-        diagnosis, _photo = classify_upload(image, plot)
-        return surveillance.record(camera_id, captured_at, diagnosis)
+        diagnosis, photo = classify_upload(image, plot)
+        brightness = measure_light(photo) if diagnosis.model.mode == "trained" else None
+        return surveillance.record(camera_id, captured_at, diagnosis, brightness)
 
     @app.get("/api/v1/alerts", response_model=list[CameraAlert])
     def alerts(limit: Annotated[int, Query(ge=1, le=100)] = 50):

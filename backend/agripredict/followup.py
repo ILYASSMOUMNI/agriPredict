@@ -8,6 +8,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
 
 from .contract import model_crop
+from .drift import Monitor, measure_light
 from .schemas import AnalysisDetail, Diagnosis, Plot, PlotDetail, PlotDraft, Review, ReviewUpdate
 from .storage import History
 
@@ -17,8 +18,9 @@ class PlotExists(ValueError):
 
 
 class FollowUp:
-    def __init__(self, history: History):
+    def __init__(self, history: History, monitor: Monitor | None = None):
         self.history = history
+        self.monitor = monitor
         self.engine = history.engine
         self.details = Table(
             "analysis_followup",
@@ -47,6 +49,7 @@ class FollowUp:
         ).select_from(table.outerjoin(self.details, table.c.id == self.details.c.id))
 
     def save_capture(self, diagnosis: Diagnosis, photo: Image.Image):
+        brightness = measure_light(photo) if self.monitor and diagnosis.model.mode == "trained" else None
         crop = BytesIO()
         model_crop(photo).save(crop, "PNG")
         photo.thumbnail((768, 768))
@@ -58,6 +61,8 @@ class FollowUp:
                 id=diagnosis.id, status="pending", note="",
                 photo=preview.getvalue(), model_crop=crop.getvalue(),
             ))
+            if self.monitor and brightness is not None:
+                self.monitor.add_capture(connection, diagnosis, brightness)
 
     @staticmethod
     def _detail(row) -> AnalysisDetail:

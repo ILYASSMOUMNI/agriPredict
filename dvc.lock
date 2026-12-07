@@ -1,0 +1,77 @@
+schema: '2.0'
+stages:
+  prepare_fixtures:
+    cmd: python -m agripredict.release prepare
+    deps:
+    - path: backend/agripredict/release.py
+      hash: md5
+      md5: 8c4c3f15c6b337e84d1b4a6a0c22762d
+      size: 6461
+    - path: training/release-fixtures.json
+      hash: md5
+      md5: ac908b7128ea3d3e068eb16da9886853
+      size: 8615
+    outs:
+    - path: artifacts/operations/fixtures
+      hash: md5
+      md5: 8aa1fdbda7440f2c06746333d7cc6b5c.dir
+      size: 477459
+      nfiles: 28
+  check_release:
+    cmd: python -m agripredict.release check
+    deps:
+    - path: artifacts/model/manifest.json
+      hash: md5
+      md5: e2985b6c43a8b68dd9107e4b521a0d36
+      size: 310
+    - path: artifacts/model/model.onnx
+      hash: md5
+      md5: 5d81e3425f38c8fb54d2874e4fcb7a52
+      size: 350447185
+    - path: artifacts/operations/fixtures
+      hash: md5
+      md5: 8aa1fdbda7440f2c06746333d7cc6b5c.dir
+      size: 477459
+      nfiles: 28
+    - path: backend/agripredict/classifier.py
+      hash: md5
+      md5: 1ea2ba220575ea560fe492d5a0a349ac
+      size: 4975
+    - path: backend/agripredict/contract.py
+      hash: md5
+      md5: 74bc224fe1247885893a8df6eef4d940
+      size: 722
+    - path: backend/agripredict/release.py
+      hash: md5
+      md5: 8c4c3f15c6b337e84d1b4a6a0c22762d
+      size: 6461
+    - path: backend/agripredict/schemas.py
+      hash: md5
+      md5: 23867a22713fbc0c525017e74b5c27f2
+      size: 2208
+    outs:
+    - path: artifacts/operations/release-check.json
+      hash: md5
+      md5: f075dac9057b60811233c2c2e4c8da0c
+      size: 918
+  build_drift_reference:
+    cmd: python -m agripredict.release reference
+    deps:
+    - path: artifacts/operations/fixtures
+      hash: md5
+      md5: 8aa1fdbda7440f2c06746333d7cc6b5c.dir
+      size: 477459
+      nfiles: 28
+    - path: backend/agripredict/drift.py
+      hash: md5
+      md5: 6d9a2d1e998812dbf2f9549b4f41a1f9
+      size: 5681
+    - path: backend/agripredict/release.py
+      hash: md5
+      md5: 8c4c3f15c6b337e84d1b4a6a0c22762d
+      size: 6461
+    outs:
+    - path: artifacts/operations/reference.json
+      hash: md5
+      md5: 14758ef89a458e2b39ffc7b6bb3e5c88
+      size: 760
