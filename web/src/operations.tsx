@@ -1,6 +1,6 @@
-import { Activity, Check, FlaskConical, Layers, TriangleAlert } from "lucide-react";
+import { Activity, Check, Download, FlaskConical, Layers, TriangleAlert, UserCheck } from "lucide-react";
 import { useEffect, useState } from "react";
-import { getOperations, simulateDrift, type DriftReading, type DriftScenario, type OperationsStatus } from "./api";
+import { feedbackExportUrl, getOperations, simulateDrift, type DriftReading, type DriftScenario, type OperationsStatus } from "./api";
 import { dateText } from "./followup";
 
 const decimal = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 3 });
@@ -106,6 +106,23 @@ export function Operations() {
         <h3>Dérive des images</h3>
         <strong>{data?.drift.sample_count ?? 0} captures réelles observées</strong>
         <p className="muted">Jusqu’aux 100 dernières captures de la version active sur 7 jours.</p>
+      </article>
+      <article className="ops-card">
+        <UserCheck size={19} aria-hidden />
+        <h3>Human-in-the-Loop</h3>
+        <strong>
+          {data?.feedback?.total_reviewed
+            ? `${data.feedback.total_reviewed} validée(s) · ${data.feedback.field_accuracy !== null ? percent.format(data.feedback.field_accuracy) : "—"} accord`
+            : "Aucune validation expert"}
+        </strong>
+        <p className="muted">
+          {data?.feedback?.corrected_count ?? 0} correction(s) · {data?.feedback?.ready_for_retraining ?? 0} photo(s) prête(s) pour réentraînement.
+        </p>
+        {Boolean(data?.feedback?.total_reviewed) && (
+          <a className="secondary ops-export" href={feedbackExportUrl()} download>
+            <Download size={15} aria-hidden /> Exporter dataset ZIP
+          </a>
+        )}
       </article>
     </div>
 

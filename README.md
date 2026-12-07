@@ -146,6 +146,38 @@ mlflow server --backend-store-uri sqlite:///artifacts/operations/mlflow.db --hos
 
 Dans l’application web, ouvrir **MLOps**, cliquer sur **Lot témoin**, puis sur **Simuler des photos sombres**. Le journal conserve ces résultats. Le graphique compare la distribution de luminosité moyenne. L’alerte se déclenche à une distance de Jensen–Shannon de 0,15 avec au minimum 12 captures. Ces réglages et la référence PlantVillage servent à la démonstration. Pour un suivi terrain, constituer une référence par environnement de prise de vue et mesurer le rappel sur des données annotées. [Distance de Jensen–Shannon](https://docs.scipy.org/doc/scipy/reference/generated/scipy.spatial.distance.jensenshannon.html)
 
+## Outils MLOps complémentaires (FLAML, Orange, Prefect, Node-RED)
+
+### FLAML AutoML (comparaison dans MLflow)
+Compare une approche AutoML tabulaire (`rf`, `extra_tree`, `lrl1`, `lgbm`) aux modèles Deep Learning (**ConvNeXt-Base** et **DINOv3**) dans la même expérience MLflow (`AgriPredict · Comparaison Colab`) :
+
+```powershell
+.\.venv\Scripts\python.exe training/train_flaml.py --tracking-uri http://127.0.0.1:5001 --time-budget 15
+```
+
+### Orange Data Mining (exploration visuelle)
+Génère `orange/data/plantvillage_tomato_orange.csv` à partir des 28 vraies photos PlantVillage (descripteurs visuels + prédictions ConvNeXt-Base), prêt à ouvrir dans [`orange/agripredict_exploration.ows`](orange/agripredict_exploration.ows) :
+
+```powershell
+.\.venv\Scripts\python.exe training/export_orange_data.py
+```
+
+### Prefect (orchestration du pipeline MLOps)
+Orchestre la vérification du modèle ONNX, les fixtures PlantVillage, le contrôle des 4 classes, la référence de dérive, l'enregistrement/promotion `champion` dans MLflow, FLAML (optionnel) et l'export Orange :
+
+```powershell
+.\.venv\Scripts\python.exe -m orchestration.agripredict_flow --tracking-uri http://127.0.0.1:5001
+```
+
+### Node-RED & profils Docker Compose
+Les workflows importables sont dans [`automation/nodered/flows.json`](automation/nodered/flows.json) (4 scénarios : nouvelle analyse, prédiction incertaine, alerte caméra, surveillance `/health` & dérive), sécurisés par `adminAuth` ([`settings.js`](automation/nodered/settings.js)) et `X-Webhook-Secret`.
+
+Profils disponibles dans [`compose.yaml`](compose.yaml) (voir [`.env.example`](.env.example)) :
+- `docker compose up --build` : API + PostgreSQL 17
+- `docker compose --profile mlops up --build` : + MLflow (`:5001`) + Prefect (`:4200`)
+- `docker compose --profile automation up --build` : + Node-RED (`:1880`)
+- `docker compose --profile full up --build` : tous les services
+
 ## Publier le code sur GitHub
 
 Après avoir créé un dépôt GitHub vide, lancer ces commandes à la racine et remplacer l’adresse par celle du dépôt.

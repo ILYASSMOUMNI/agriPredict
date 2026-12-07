@@ -1,7 +1,7 @@
 import { Activity, ArrowRight, BarChart3, FlaskConical, History, ImagePlus, Leaf, MapPin, ScanLine, Video, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { analyze, getHistory, getModel, getPlots, type Diagnosis, type Model, type Plot } from "./api";
+import { analyze, generateLlmPlan, getGuidance, getHistory, getModel, getPlots, type AgronomicAdvice, type Diagnosis, type Model, type Plot } from "./api";
 import { AnalysisDialog, dateText, ModelCard, PlotWorkspace, scoreText } from "./followup";
 import { Surveillance } from "./surveillance";
 import { Operations } from "./operations";
@@ -13,12 +13,15 @@ function App() {
   const [plot, setPlot] = useState("");
   const [model, setModel] = useState<Model>();
   const [result, setResult] = useState<Diagnosis>();
+  const [advice, setAdvice] = useState<AgronomicAdvice>();
+  const [planBusy, setPlanBusy] = useState(false);
   const [history, setHistory] = useState<Diagnosis[]>([]);
   const [plots, setPlots] = useState<Plot[]>([]);
   const [refreshKey, setRefreshKey] = useState(0);
   const [opened, setOpened] = useState("");
   const [historyPlot, setHistoryPlot] = useState("");
   const [historyResult, setHistoryResult] = useState("");
+  const [historyLimit, setHistoryLimit] = useState(10);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [connectionError, setConnectionError] = useState("");
@@ -57,6 +60,7 @@ function App() {
     }
     setImage(file);
     setResult(undefined);
+    setAdvice(undefined);
     setError("");
   }
 
@@ -65,10 +69,16 @@ function App() {
     if (!image || pending) return;
     setPending(true);
     setResult(undefined);
+    setAdvice(undefined);
     setError("");
     try {
       const diagnosis = await analyze(image, plot);
       setResult(diagnosis);
+      setPlanBusy(true);
+      void generateLlmPlan(diagnosis.id)
+        .then(updated => { if (updated.guidance) setAdvice(updated.guidance); })
+        .catch(() => getGuidance(diagnosis.class_id, diagnosis.uncertain).then(setAdvice).catch(() => undefined))
+        .finally(() => setPlanBusy(false));
       setHistory((previous) => [diagnosis, ...previous].slice(0, 100));
       setRefreshKey(count => count + 1);
       setModel(diagnosis.model);
@@ -80,9 +90,10 @@ function App() {
     }
   }
 
-  const visibleHistory = history.filter(row =>
+  const filteredHistory = history.filter(row =>
     (!historyPlot || row.plot === historyPlot) &&
     (!historyResult || (historyResult === "uncertain" ? row.uncertain : !row.uncertain && row.class_id === historyResult)));
+  const visibleHistory = historyLimit > 0 ? filteredHistory.slice(0, historyLimit) : filteredHistory;
   const historyPlots = [...new Set(history.flatMap(row => row.plot ? [row.plot] : []))].sort();
 
   return (
@@ -170,6 +181,15 @@ function App() {
                 <dt>Modèle</dt><dd>{result.model.name} · {result.model.version}</dd>
                 {result.plot && <><dt>Parcelle</dt><dd>{result.plot}</dd></>}
               </dl>
+              {planBusy && !advice && <p className="muted">Préparation du plan d’action…</p>}
+              {advice && <div className={`advice-box urgency-${advice.urgency}`}>
+                <div className="advice-head">
+                  <strong>Plan d’action agronomique</strong>
+                  <span className={`urgency ${advice.urgency}`}>{advice.urgency_label}</span>
+                </div>
+                <p>{advice.summary}</p>
+                <ul>{advice.immediate_actions.slice(0, 3).map(step => <li key={step}>{step}</li>)}</ul>
+              </div>}
               <button type="button" className="secondary" onClick={() => setOpened(result.id)}>Ouvrir la fiche de suivi <ArrowRight size={16} aria-hidden /></button>
             </div> : <div className="empty-result">
               <ScanLine size={34} aria-hidden />
@@ -189,8 +209,21 @@ function App() {
               <option value="early_blight">Alternariose</option><option value="late_blight">Mildiou</option>
               <option value="leaf_mold">Moisissure des feuilles</option><option value="uncertain">Analyse incertaine</option>
             </select></label>
+            <label>Nombre affiché<select value={historyLimit} onChange={event => setHistoryLimit(Number(event.target.value))}>
+              <option value={5}>5 dernières</option>
+              <option value={10}>10 dernières</option>
+              <option value={25}>25 dernières</option>
+              <option value={50}>50 dernières</option>
+              <option value={0}>Toutes ({filteredHistory.length})</option>
+            </select></label>
           </div>}
-          {visibleHistory.length ? <div className="table-wrap"><table>
+          {visibleHistory.length ? <>
+          {filteredHistory.length > visibleHistory.length && (
+            <p className="muted" style={{ marginBottom: 10 }}>
+              Affichage de {visibleHistory.length} sur {filteredHistory.length} analyses.
+            </p>
+          )}
+          <div className="table-wrap"><table>
             <thead><tr><th>Photo</th><th>Parcelle</th><th>Résultat</th><th>Modèle</th><th>Date</th><th>Suivi</th></tr></thead>
             <tbody>{visibleHistory.map((row) => <tr key={row.id}>
               <td>{row.filename}</td><td>{row.plot || "—"}</td>
@@ -199,7 +232,7 @@ function App() {
               <td>{dateText(row.created_at)}</td>
               <td><button type="button" className="text-button" onClick={() => setOpened(row.id)}>Ouvrir</button></td>
             </tr>)}</tbody>
-          </table></div> : <p className="history-empty">
+          </table></div></> : <p className="history-empty">
             {connectionError ? "Historique indisponible." : history.length ? "Aucune analyse ne correspond aux filtres." : "Les dernières analyses apparaîtront ici."}
           </p>}
         </section>

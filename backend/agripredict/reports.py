@@ -8,6 +8,7 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.platypus import Image, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
+from .guidance import advice_for
 from .schemas import AnalysisDetail
 
 GREEN = colors.HexColor("#20523C")
@@ -68,10 +69,27 @@ def analysis_report(detail: AnalysisDetail, photo: bytes | None) -> bytes:
         image.seek(0)
         ratio = min(doc.width / width, 155 / height)
         story += [Image(image, width * ratio, height * ratio, hAlign="LEFT"), Spacer(1, 12)]
+    advice = detail.guidance or advice_for(result.class_id, uncertain=result.uncertain)
     story += [
         paragraph("Notes de suivi", title), Spacer(1, 6),
         paragraph(detail.review.note or "Aucune note saisie."),
+        Spacer(1, 14),
+        paragraph(f"Plan d’action agronomique ({advice.urgency_label})", title), Spacer(1, 6),
+        paragraph(advice.summary), Spacer(1, 6),
+        paragraph("Actions immédiates : " + " · ".join(advice.immediate_actions)), Spacer(1, 4),
+        paragraph("Traitements biologiques / préventifs : " + " · ".join(advice.biological_treatments)),
     ]
+    if detail.feedback:
+        verdict = (
+            "Prédiction confirmée par l’expert"
+            if detail.feedback.is_correct
+            else f"Corrigée par l’expert → {detail.feedback.true_label}"
+        )
+        story += [
+            Spacer(1, 12),
+            paragraph("Validation expert (Human-in-the-Loop)", title), Spacer(1, 4),
+            paragraph(verdict + (f" · {detail.feedback.comment}" if detail.feedback.comment else "")),
+        ]
 
     def page_furniture(canvas, document):
         canvas.setFillColor(GREEN)

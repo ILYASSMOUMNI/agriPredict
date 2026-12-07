@@ -35,9 +35,61 @@ export type CameraAlert = {
   read_at: string | null;
 };
 
+export type AgronomicAdvice = {
+  class_id: string;
+  urgency: "low" | "medium" | "high";
+  urgency_label: string;
+  summary: string;
+  symptoms_to_confirm: string[];
+  immediate_actions: string[];
+  biological_treatments: string[];
+  prevention: string[];
+  source?: "reference" | "llm";
+  llm_model?: string | null;
+  context_used?: string[];
+};
+export type ExpertFeedback = {
+  is_correct: boolean;
+  true_class_id: string;
+  true_label: string;
+  comment: string;
+  reviewed_at: string;
+};
+export type FeedbackStats = {
+  total_reviewed: number;
+  confirmed_correct: number;
+  corrected_count: number;
+  field_accuracy: number | null;
+  ready_for_retraining: number;
+};
+export type DiseaseRiskScore = {
+  class_id: string;
+  label: string;
+  score: number;
+  level: "low" | "moderate" | "high";
+};
+export type WeatherRiskReport = {
+  location: string;
+  latitude: number;
+  longitude: number;
+  fetched_at: string;
+  avg_temp_c: number;
+  max_humidity_pct: number;
+  rain_48h_mm: number;
+  recent_plot_diseases: number;
+  overall_level: "low" | "moderate" | "high";
+  diseases: DiseaseRiskScore[];
+  recommendation: string;
+};
 export type ReviewStatus = "pending" | "monitor" | "resolved";
 export type Review = { status: ReviewStatus; note: string };
-export type AnalysisDetail = { diagnosis: Diagnosis; review: Review; has_photo: boolean };
+export type AnalysisDetail = {
+  diagnosis: Diagnosis;
+  review: Review;
+  has_photo: boolean;
+  guidance?: AgronomicAdvice | null;
+  feedback?: ExpertFeedback | null;
+};
 export type Plot = { id: string; name: string; location: string; description: string };
 export type PlotDetail = { plot: Plot; analyses: AnalysisDetail[] };
 export type Evaluation = {
@@ -81,6 +133,7 @@ export type OperationsStatus = {
   } | null;
   drift: DriftReading;
   simulations: DriftSimulation[];
+  feedback?: FeedbackStats;
 };
 
 const api = (import.meta.env.VITE_API_URL || "http://127.0.0.1:8000").replace(/\/$/, "");
@@ -121,6 +174,26 @@ export const getPlot = (id: string) => request<PlotDetail>(`plots/${id}`);
 export const getAnalysis = (id: string) => request<AnalysisDetail>(`diagnoses/${id}`);
 export const saveReview = (id: string, review: Review & { plot: string | null }) =>
   request<AnalysisDetail>(`diagnoses/${id}/review`, jsonPost(review));
+export const saveFeedback = (
+  id: string,
+  feedback: { is_correct: boolean; true_class_id?: string | null; comment?: string },
+) => request<AnalysisDetail>(`diagnoses/${id}/feedback`, jsonPost(feedback));
+export const generateLlmPlan = (
+  id: string,
+  options?: { farmer_context?: string; city?: string | null },
+) => request<AnalysisDetail>(`diagnoses/${id}/plan`, {
+  ...jsonPost(options ?? {}),
+  signal: AbortSignal.timeout(40_000),
+});
+export const getGuidance = (classId: string, uncertain = false) =>
+  request<AgronomicAdvice>(`guidance/${encodeURIComponent(classId)}?uncertain=${uncertain ? "true" : "false"}`);
+export const feedbackExportUrl = () => resource("operations/feedback/export");
+export const getPlotWeatherRisk = (plotId: string, city?: string) =>
+  request<WeatherRiskReport>(
+    `plots/${plotId}/weather-risk${city ? `?city=${encodeURIComponent(city)}` : ""}`,
+  );
+export const getWeatherRisk = (city: string) =>
+  request<WeatherRiskReport>(`weather-risk?city=${encodeURIComponent(city)}`);
 export const analysisPhoto = (id: string) => resource(`diagnoses/${id}/photo`);
 export const analysisReport = (id: string) => resource(`diagnoses/${id}/report`);
 export const loadExplanation = async (id: string) =>

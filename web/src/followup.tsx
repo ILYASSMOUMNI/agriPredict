@@ -1,8 +1,8 @@
-import { Camera, ChevronRight, FileDown, Plus, ScanSearch, X } from "lucide-react";
+import { Camera, CheckCircle2, ChevronRight, CloudRain, FileDown, Plus, ScanSearch, ShieldAlert, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
-  analysisPhoto, analysisReport, createPlot, getAnalysis, getEvaluation, getModelComparison, getPlot, loadExplanation, saveReview,
-  type AnalysisDetail, type Evaluation, type Model, type ModelBenchmark, type Plot, type PlotDetail, type ReviewStatus,
+  analysisPhoto, analysisReport, createPlot, generateLlmPlan, getAnalysis, getEvaluation, getModelComparison, getPlot, getPlotWeatherRisk, loadExplanation, saveFeedback, saveReview,
+  type AnalysisDetail, type Evaluation, type Model, type ModelBenchmark, type Plot, type PlotDetail, type ReviewStatus, type WeatherRiskReport,
 } from "./api";
 
 export const reviewLabels: Record<ReviewStatus, string> = {
@@ -33,6 +33,10 @@ export function PlotWorkspace({ plots, refreshKey, onCreate, onOpen }: {
   const [selected, setSelected] = useState("");
   const [detail, setDetail] = useState<PlotDetail>();
   const [chosen, setChosen] = useState<string[]>([]);
+  const [weather, setWeather] = useState<WeatherRiskReport>();
+  const [weatherCity, setWeatherCity] = useState("");
+  const [weatherLoading, setWeatherLoading] = useState(false);
+  const [weatherError, setWeatherError] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -40,12 +44,40 @@ export function PlotWorkspace({ plots, refreshKey, onCreate, onOpen }: {
     if (!selected) return;
     let active = true;
     setError("");
+    setWeather(undefined);
+    setWeatherError("");
     getPlot(selected).then(
-      value => { if (active) setDetail(value); },
+      value => {
+        if (!active) return;
+        setDetail(value);
+        const loc = value.plot.location || "";
+        setWeatherCity(loc);
+        if (loc) {
+          setWeatherLoading(true);
+          getPlotWeatherRisk(value.plot.id, loc)
+            .then(report => { if (active) setWeather(report); })
+            .catch(err => { if (active) setWeatherError((err as Error).message); })
+            .finally(() => { if (active) setWeatherLoading(false); });
+        }
+      },
       cause => { if (active) setError(cause.message); },
     );
     return () => { active = false; };
   }, [selected, refreshKey]);
+
+  async function refreshWeather(event: React.FormEvent) {
+    event.preventDefault();
+    if (!detail || !weatherCity.trim()) return;
+    setWeatherLoading(true);
+    setWeatherError("");
+    try {
+      setWeather(await getPlotWeatherRisk(detail.plot.id, weatherCity.trim()));
+    } catch (cause) {
+      setWeatherError((cause as Error).message);
+    } finally {
+      setWeatherLoading(false);
+    }
+  }
 
   async function create(event: React.FormEvent) {
     event.preventDefault();
@@ -104,6 +136,42 @@ export function PlotWorkspace({ plots, refreshKey, onCreate, onOpen }: {
     {detail && <div className="plot-content">
       <h3>{detail.plot.name}</h3>
       {detail.plot.description && <p className="preline">{detail.plot.description}</p>}
+      <div className="weather-box">
+        <div className="section-heading">
+          <h4><CloudRain size={17} aria-hidden /> Indice de risque météo 48 h (Open-Meteo)</h4>
+          {weather && <span className={`risk-badge ${weather.overall_level}`}>
+            {weather.overall_level === "high" ? "Risque élevé" : weather.overall_level === "moderate" ? "Risque modéré" : "Risque faible"}
+          </span>}
+        </div>
+        <form className="weather-form" onSubmit={refreshWeather}>
+          <input
+            value={weatherCity}
+            onChange={event => setWeatherCity(event.target.value)}
+            placeholder="Ville / région (ex. Agadir, Meknès, Berkane…)"
+            aria-label="Ville pour le risque météo"
+          />
+          <button type="submit" className="secondary" disabled={weatherLoading || !weatherCity.trim()}>
+            {weatherLoading ? "Calcul…" : "Actualiser la météo"}
+          </button>
+        </form>
+        {weatherError && <p className="error" role="alert">{weatherError}</p>}
+        {weather && <>
+          <div className="weather-kpis">
+            <span><strong>{weather.location}</strong></span>
+            <span>Temp. moy. 48 h : <strong>{weather.avg_temp_c} °C</strong></span>
+            <span>Humidité max : <strong>{weather.max_humidity_pct} %</strong></span>
+            <span>Pluie 48 h : <strong>{weather.rain_48h_mm} mm</strong></span>
+          </div>
+          <div className="weather-risks">
+            {weather.diseases.map(item => <div className="chart-row" key={item.class_id}>
+              <span>{item.label}</span>
+              <strong>{item.score} / 100</strong>
+              <meter value={item.score} min={0} max={100} aria-label={item.label} />
+            </div>)}
+          </div>
+          <p className="muted">{weather.recommendation}</p>
+        </>}
+      </div>
       {scans.length === 0 ? <p className="muted">Choisissez cette parcelle lors d’une analyse, ou rattachez une analyse depuis l’historique.</p> : <>
         <div className="plot-grid">
           <div>
@@ -161,6 +229,10 @@ export function AnalysisDialog({ id, plots, activeModel, onClose, onSaved }: {
   const [saving, setSaving] = useState(false);
   const [explaining, setExplaining] = useState(false);
   const [explanationUrl, setExplanationUrl] = useState("");
+  const [correctedClass, setCorrectedClass] = useState("healthy");
+  const [feedbackComment, setFeedbackComment] = useState("");
+  const [feedbackSaving, setFeedbackSaving] = useState(false);
+  const [feedbackNotice, setFeedbackNotice] = useState("");
 
   useEffect(() => {
     alive.current = true;
@@ -172,6 +244,11 @@ export function AnalysisDialog({ id, plots, activeModel, onClose, onSaved }: {
       setPlot(item.diagnosis.plot || "");
       setNote(item.review.note);
       setStatus(item.review.status);
+      setCorrectedClass(item.feedback?.true_class_id || item.diagnosis.class_id);
+      setFeedbackComment(item.feedback?.comment || "");
+      if (item.guidance?.source !== "llm") {
+        void generateLlmPlan(id).then(updated => { if (alive.current) setDetail(updated); }).catch(() => undefined);
+      }
     }).catch(cause => { if (alive.current) setError(cause.message); });
     return () => {
       alive.current = false;
@@ -179,6 +256,29 @@ export function AnalysisDialog({ id, plots, activeModel, onClose, onSaved }: {
       if (urlRef.current) URL.revokeObjectURL(urlRef.current);
     };
   }, [id]);
+
+  async function submitExpertFeedback(isCorrect: boolean) {
+    if (!detail) return;
+    setFeedbackSaving(true);
+    setFeedbackNotice("");
+    setError("");
+    try {
+      const updated = await saveFeedback(id, {
+        is_correct: isCorrect,
+        true_class_id: isCorrect ? detail.diagnosis.class_id : correctedClass,
+        comment: feedbackComment,
+      });
+      setDetail(updated);
+      onSaved(updated);
+      setFeedbackNotice(
+        isCorrect ? "Prédiction confirmée et ajoutée au suivi terrain." : "Correction expert enregistrée pour le prochain réentraînement.",
+      );
+    } catch (cause) {
+      setError((cause as Error).message);
+    } finally {
+      setFeedbackSaving(false);
+    }
+  }
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
@@ -241,6 +341,45 @@ export function AnalysisDialog({ id, plots, activeModel, onClose, onSaved }: {
       {canExplain && !explanationUrl && <button type="button" className="secondary" onClick={() => void explain()} disabled={explaining}>
         <ScanSearch size={16} aria-hidden /> {explaining ? "Calcul en cours…" : "Expliquer la prédiction"}
       </button>}
+      {detail.guidance && <div className={`advice-box urgency-${detail.guidance.urgency}`}>
+        <div className="advice-head">
+          <strong>Plan d’action agronomique</strong>
+          <span className={`urgency ${detail.guidance.urgency}`}>{detail.guidance.urgency_label}</span>
+        </div>
+        <p>{detail.guidance.summary}</p>
+        <h4>Actions immédiates</h4>
+        <ul>{detail.guidance.immediate_actions.map(step => <li key={step}>{step}</li>)}</ul>
+        <h4>Traitements biologiques &amp; préventifs</h4>
+        <ul>{detail.guidance.biological_treatments.map(step => <li key={step}>{step}</li>)}</ul>
+      </div>}
+      <div className="feedback-box">
+        <div className="section-heading">
+          <h4><CheckCircle2 size={16} aria-hidden /> Validation expert (Human-in-the-Loop)</h4>
+          {detail.feedback && <span className={`risk-badge ${detail.feedback.is_correct ? "low" : "moderate"}`}>
+            {detail.feedback.is_correct ? "Confirmée" : `Corrigée → ${detail.feedback.true_label}`}
+          </span>}
+        </div>
+        <p className="muted">Validez ou corrigez la prédiction pour calculer la précision terrain et préparer le dataset de réentraînement.</p>
+        <div className="feedback-controls">
+          <button type="button" className="secondary" disabled={feedbackSaving} onClick={() => void submitExpertFeedback(true)}>
+            <CheckCircle2 size={15} aria-hidden /> Prédiction correcte
+          </button>
+          <select aria-label="Classe réelle" value={correctedClass} onChange={event => setCorrectedClass(event.target.value)}>
+            {Object.entries(classLabels).map(([cid, label]) => <option key={cid} value={cid}>{label}</option>)}
+          </select>
+          <button type="button" className="secondary" disabled={feedbackSaving} onClick={() => void submitExpertFeedback(false)}>
+            <ShieldAlert size={15} aria-hidden /> Corriger la classe
+          </button>
+        </div>
+        <input
+          value={feedbackComment}
+          maxLength={500}
+          onChange={event => setFeedbackComment(event.target.value)}
+          placeholder="Commentaire expert facultatif (ex. taches concentriques confirmées)"
+          aria-label="Commentaire expert"
+        />
+        {feedbackNotice && <p className="saved" role="status">{feedbackNotice}</p>}
+      </div>
       <form className="edit-box" onSubmit={save}>
         <div className="form-columns">
           <label>Parcelle<input list="review-plots" value={plot} maxLength={100} onChange={event => setPlot(event.target.value)} />

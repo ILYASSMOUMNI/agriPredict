@@ -6,6 +6,10 @@ services:
     environment:
       AGRIPREDICT_MODE: ${AGRIPREDICT_MODE:-trained}
       AGRIPREDICT_DATABASE_URL: postgresql+psycopg://agripredict:local-dev@db:5432/agripredict
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      AGRIPREDICT_GEMINI_MODEL: ${AGRIPREDICT_GEMINI_MODEL:-gemini-2.5-flash}
+      AGRIPREDICT_NODERED_WEBHOOK_URL: ${AGRIPREDICT_NODERED_WEBHOOK_URL:-}
+      AGRIPREDICT_WEBHOOK_SECRET: ${AGRIPREDICT_WEBHOOK_SECRET:-}
     volumes:
       - ./artifacts:/app/artifacts:ro
     depends_on:
@@ -24,5 +28,49 @@ services:
       interval: 3s
       timeout: 3s
       retries: 15
+
+  mlflow:
+    image: ghcr.io/mlflow/mlflow:v3.1.0
+    command: >
+      mlflow server
+      --host 0.0.0.0
+      --port 5001
+      --backend-store-uri sqlite:////app/artifacts/operations/mlflow.db
+      --default-artifact-root /app/artifacts/operations/mlflow-artifacts
+    ports:
+      - "127.0.0.1:5001:5001"
+    volumes:
+      - ./artifacts:/app/artifacts
+    profiles: ["mlops", "full"]
+
+  prefect:
+    image: prefecthq/prefect:3-python3.12
+    command: prefect server start --host 0.0.0.0 --port 4200
+    ports:
+      - "127.0.0.1:4200:4200"
+    volumes:
+      - prefect-data:/root/.prefect
+    profiles: ["mlops", "full"]
+
+  nodered:
+    image: nodered/node-red:4.0
+    ports:
+      - "127.0.0.1:1880:1880"
+    environment:
+      AGRIPREDICT_API_URL: http://api:8000
+      AGRIPREDICT_WEBHOOK_SECRET: ${AGRIPREDICT_WEBHOOK_SECRET:-}
+      NODERED_ADMIN_USER: ${NODERED_ADMIN_USER:-admin}
+      NODERED_ADMIN_PASSWORD_HASH: ${NODERED_ADMIN_PASSWORD_HASH:-$$2b$$08$$zZWtXTja0fB1pzD4sHCMyOCMYz2Z6dNbM6tl8sJogENOMcxWV9DN.}
+      NODERED_CREDENTIAL_SECRET: ${NODERED_CREDENTIAL_SECRET:-change-me-in-production-agripredict}
+    volumes:
+      - nodered-data:/data
+      - ./automation/nodered/flows.json:/data/flows.json:ro
+      - ./automation/nodered/settings.js:/data/settings.js:ro
+    depends_on:
+      - api
+    profiles: ["automation", "full"]
+
 volumes:
   postgres-data:
+  prefect-data:
+  nodered-data:

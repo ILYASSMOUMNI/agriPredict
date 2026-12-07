@@ -6,7 +6,7 @@ from pathlib import Path as FilePath
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
-from fastapi import FastAPI, File, Form, HTTPException, Path, Query, Response, UploadFile
+from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Path, Query, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from PIL import Image
 
@@ -14,17 +14,41 @@ from .benchmark import load_benchmarks
 from .classifier import MAX_BYTES, Classifier, DemoClassifier, OnnxClassifier, decode_image
 from .contract import CLASSES
 from .drift import DriftSimulation, Monitor, measure_light
+from .feedback import FeedbackLoop
 from .followup import FollowUp, PlotExists
+from .guidance import advice_for
+from .llm_advisor import AgronomicAdvisor, _gemini_api_key
 from .release import ReleaseCheck, deployment_directory, read_deployment
 from .reports import analysis_report
 from .schemas import (
-    AnalysisDetail, CameraAlert, CameraCapture, CameraStatus, Diagnosis, Evaluation,
-    ModelBenchmark, ModelStatus, Plot, PlotDetail, PlotDraft, ReviewUpdate,
+    AgronomicAdvice, AnalysisDetail, CameraAlert, CameraCapture, CameraStatus, Diagnosis, Evaluation,
+    FeedbackStats, FeedbackUpdate, ModelBenchmark, ModelStatus, PlanRequest, Plot, PlotDetail, PlotDraft,
+    ReviewUpdate, WeatherRiskReport,
 )
 from .storage import History
 from .surveillance import Surveillance
+from .weather import fetch_weather_risk
+from .webhooks import WebhookNotifier
 
 logger = logging.getLogger(__name__)
+
+
+def _load_dotenv_if_present() -> None:
+    env_file = FilePath(".env")
+    if not env_file.is_file():
+        return
+    try:
+        for line in env_file.read_text(encoding="utf-8").splitlines():
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#") or "=" not in stripped:
+                continue
+            key, value = stripped.split("=", 1)
+            key = key.strip()
+            value = value.strip().strip('"').strip("'")
+            if key and key not in os.environ and value:
+                os.environ[key] = value
+    except OSError:
+        pass
 
 
 def create_app(
@@ -33,6 +57,7 @@ def create_app(
     model_directory: FilePath | None = None,
     mode: Literal["trained", "demo"] | None = None,
 ) -> FastAPI:
+    _load_dotenv_if_present()
     history = History(database_url or os.getenv("AGRIPREDICT_DATABASE_URL", "sqlite:///data/agripredict.db"))
     configured_directory = os.getenv("AGRIPREDICT_MODEL_DIR")
     override = model_directory or (FilePath(configured_directory) if configured_directory else None)
@@ -41,7 +66,10 @@ def create_app(
     operations = artifact_root / "operations"
     monitor = Monitor(history, operations / "reference.json")
     followup = FollowUp(history, monitor)
+    feedback_loop = FeedbackLoop(history)
+    advisor = AgronomicAdvisor(history)
     surveillance = Surveillance(history, monitor)
+    webhooks = WebhookNotifier()
     configured_mode = mode or os.getenv("AGRIPREDICT_MODE", "trained")
     if configured_mode not in {"trained", "demo"}:
         raise ValueError("AGRIPREDICT_MODE doit valoir trained ou demo.")
@@ -132,13 +160,45 @@ def create_app(
             "release_check": release_check if check_is_current else None,
             "drift": monitor.live(model.version if model.mode == "trained" else None),
             "simulations": monitor.recent_simulations(),
+            "feedback": feedback_loop.stats(followup),
+            "llm_configured": _gemini_api_key() is not None,
         }
 
+    @app.get("/api/v1/operations/feedback", response_model=FeedbackStats)
+    def operations_feedback():
+        return feedback_loop.stats(followup)
+
+    @app.get("/api/v1/operations/feedback/export")
+    def export_feedback_dataset():
+        archive = feedback_loop.export_retraining_zip(followup)
+        return Response(
+            archive,
+            media_type="application/zip",
+            headers={"Content-Disposition": 'attachment; filename="agripredict-retraining-feedback.zip"'},
+        )
+
+    @app.get("/api/v1/guidance/{class_id}", response_model=AgronomicAdvice)
+    def agronomic_guidance(class_id: str, uncertain: bool = False):
+        if class_id not in CLASSES:
+            raise HTTPException(404, "Classe inconnue.")
+        return advice_for(class_id, uncertain=uncertain)
+
+    @app.get("/api/v1/weather-risk", response_model=WeatherRiskReport)
+    def weather_risk(city: Annotated[str, Query(min_length=1, max_length=120)]):
+        try:
+            return fetch_weather_risk(city)
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+        except ConnectionError as error:
+            raise HTTPException(503, str(error)) from error
+
     @app.post("/api/v1/operations/drift/{scenario}", response_model=DriftSimulation, status_code=201)
-    def simulate_drift(scenario: Literal["control", "dark"]):
+    def simulate_drift(scenario: Literal["control", "dark"], background_tasks: BackgroundTasks):
         simulation = monitor.simulate(scenario)
         if simulation is None:
             raise HTTPException(409, "Préparez la référence avec dvc repro.")
+        if simulation.reading.status == "alert":
+            background_tasks.add_task(webhooks.notify_drift_alert, simulation)
         return simulation
 
     @app.get("/api/v1/diagnoses", response_model=list[Diagnosis])
@@ -176,11 +236,13 @@ def create_app(
 
     @app.post("/api/v1/diagnoses", response_model=Diagnosis, status_code=201)
     def diagnose(
+        background_tasks: BackgroundTasks,
         image: Annotated[UploadFile, File()],
         plot: Annotated[str | None, Form(max_length=100)] = None,
     ):
         diagnosis, photo = classify_upload(image, plot)
         followup.save_capture(diagnosis, photo)
+        background_tasks.add_task(webhooks.notify_diagnosis, diagnosis)
         return diagnosis
 
     @app.get("/api/v1/plots", response_model=list[Plot])
@@ -203,11 +265,65 @@ def create_app(
             raise HTTPException(404, "Parcelle introuvable.")
         return plot
 
+    @app.get("/api/v1/plots/{plot_id}/weather-risk", response_model=WeatherRiskReport)
+    def plot_weather_risk(plot_id: UUID, city: Annotated[str | None, Query(max_length=120)] = None):
+        plot = followup.plot_detail(str(plot_id))
+        if plot is None:
+            raise HTTPException(404, "Parcelle introuvable.")
+        target_city = (city or plot.plot.location or "").strip()
+        if not target_city:
+            raise HTTPException(422, "Renseignez une ville (emplacement de la parcelle ou paramètre city).")
+        recent_diseases = sum(
+            1
+            for item in plot.analyses[:15]
+            if item.diagnosis.class_id != "healthy" and not item.diagnosis.uncertain
+        )
+        try:
+            return fetch_weather_risk(target_city, recent_diseases=recent_diseases)
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+        except ConnectionError as error:
+            raise HTTPException(503, str(error)) from error
+
     def get_analysis(analysis_id: UUID) -> AnalysisDetail:
         detail = followup.analysis(str(analysis_id))
         if detail is None:
             raise HTTPException(404, "Analyse introuvable.")
-        return detail
+        saved_advice = advisor.get_saved(str(analysis_id))
+        return detail.model_copy(
+            update={
+                "guidance": saved_advice or advice_for(detail.diagnosis.class_id, uncertain=detail.diagnosis.uncertain),
+                "feedback": feedback_loop.get(str(analysis_id)),
+            }
+        )
+
+    @app.post("/api/v1/diagnoses/{analysis_id}/plan", response_model=AnalysisDetail)
+    def generate_llm_plan(analysis_id: UUID, request: PlanRequest | None = None):
+        detail = get_analysis(analysis_id)
+        req = request or PlanRequest()
+        saved = advisor.get_saved(str(analysis_id))
+        if saved is not None and not req.farmer_context.strip():
+            return detail
+        try:
+            advisor.generate_personalized(
+                followup,
+                detail,
+                farmer_context=req.farmer_context,
+                city=req.city,
+            )
+        except (RuntimeError, ConnectionError, ValueError) as exc:
+            logger.info("Bascule sur le protocole de référence pour %s : %s", analysis_id, exc)
+        return get_analysis(analysis_id)
+
+    @app.post("/api/v1/diagnoses/{analysis_id}/feedback", response_model=AnalysisDetail)
+    def submit_feedback(analysis_id: UUID, payload: FeedbackUpdate):
+        try:
+            saved = feedback_loop.submit(followup, str(analysis_id), payload)
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+        if saved is None:
+            raise HTTPException(404, "Analyse introuvable.")
+        return get_analysis(analysis_id)
 
     @app.get("/api/v1/diagnoses/{analysis_id}", response_model=AnalysisDetail)
     def analysis(analysis_id: UUID):
@@ -254,6 +370,7 @@ def create_app(
 
     @app.post("/api/v1/cameras/{camera_id}/frames", response_model=CameraCapture)
     def camera_frame(
+        background_tasks: BackgroundTasks,
         camera_id: Annotated[str, Path(pattern=r"^[a-zA-Z0-9_-]{1,64}$")],
         image: Annotated[UploadFile, File()],
         captured_at: Annotated[datetime, Form()],
@@ -267,7 +384,10 @@ def create_app(
             raise HTTPException(422, "L’horodatage de la capture est trop éloigné de celui du serveur.")
         diagnosis, photo = classify_upload(image, plot)
         brightness = measure_light(photo) if diagnosis.model.mode == "trained" else None
-        return surveillance.record(camera_id, captured_at, diagnosis, brightness)
+        capture = surveillance.record(camera_id, captured_at, diagnosis, brightness)
+        if capture.alert is not None:
+            background_tasks.add_task(webhooks.notify_camera_alert, capture.alert)
+        return capture
 
     @app.get("/api/v1/alerts", response_model=list[CameraAlert])
     def alerts(limit: Annotated[int, Query(ge=1, le=100)] = 50):

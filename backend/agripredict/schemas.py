@@ -36,10 +36,74 @@ class ReviewUpdate(Review):
     plot: str | None = Field(default=None, max_length=100)
 
 
+class AgronomicAdvice(BaseModel):
+    class_id: str
+    urgency: Literal["low", "medium", "high"]
+    urgency_label: str
+    summary: str
+    symptoms_to_confirm: list[str]
+    immediate_actions: list[str]
+    biological_treatments: list[str]
+    prevention: list[str]
+    source: Literal["reference", "llm"] = "reference"
+    llm_model: str | None = None
+    context_used: list[str] = Field(default_factory=list)
+
+
+class PlanRequest(BaseModel):
+    farmer_context: str = Field(default="", max_length=600)
+    city: str | None = Field(default=None, max_length=120)
+
+
+class ExpertFeedback(BaseModel):
+    is_correct: bool
+    true_class_id: str
+    true_label: str
+    comment: str = ""
+    reviewed_at: datetime
+
+
+class FeedbackUpdate(BaseModel):
+    is_correct: bool
+    true_class_id: str | None = None
+    comment: str = Field(default="", max_length=500)
+
+
+class FeedbackStats(BaseModel):
+    total_reviewed: int
+    confirmed_correct: int
+    corrected_count: int
+    field_accuracy: float | None = None
+    ready_for_retraining: int
+
+
+class DiseaseRiskScore(BaseModel):
+    class_id: str
+    label: str
+    score: int
+    level: Literal["low", "moderate", "high"]
+
+
+class WeatherRiskReport(BaseModel):
+    location: str
+    latitude: float
+    longitude: float
+    fetched_at: datetime
+    avg_temp_c: float
+    max_humidity_pct: float
+    rain_48h_mm: float
+    recent_plot_diseases: int = 0
+    overall_level: Literal["low", "moderate", "high"]
+    diseases: list[DiseaseRiskScore]
+    recommendation: str
+
+
 class AnalysisDetail(BaseModel):
     diagnosis: Diagnosis
     review: Review
     has_photo: bool
+    guidance: AgronomicAdvice | None = None
+    feedback: ExpertFeedback | None = None
 
 
 class PlotDraft(BaseModel):
