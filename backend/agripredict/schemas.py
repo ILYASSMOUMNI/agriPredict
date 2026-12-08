@@ -1,9 +1,11 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 ModelMode = Literal["trained", "demo", "unavailable"]
+OUT_OF_SCOPE_LABEL = "Photo hors périmètre"
+INCONCLUSIVE_LABEL = "Analyse non concluante"
 
 
 class ModelStatus(BaseModel):
@@ -22,6 +24,14 @@ class Diagnosis(BaseModel):
     confidence: float | None = None
     uncertain: bool = False
     model: ModelStatus
+
+    @model_validator(mode="after")
+    def hide_unreliable_class(self):
+        if self.uncertain:
+            self.label = OUT_OF_SCOPE_LABEL if self.class_id == "unsupported" else INCONCLUSIVE_LABEL
+            self.class_id = "unsupported" if self.class_id == "unsupported" else "uncertain"
+            self.confidence = None
+        return self
 
 
 ReviewStatus = Literal["pending", "monitor", "resolved"]
@@ -147,15 +157,24 @@ class CameraStatus(BaseModel):
     uncertain: bool
     model: ModelStatus
 
+    @model_validator(mode="after")
+    def hide_unreliable_class(self):
+        if self.uncertain and self.label != OUT_OF_SCOPE_LABEL:
+            self.label = INCONCLUSIVE_LABEL
+        return self
+
 
 class CameraAlert(BaseModel):
     id: str
-    camera_id: str
+    camera_id: str | None
     created_at: datetime
     plot: str | None
     label: str
     model: ModelStatus
     read_at: datetime | None = None
+    source: Literal["camera", "manual"] = "camera"
+    priority: Literal["standard", "high"] = "standard"
+    diagnosis_id: str | None = None
 
 
 class CameraCapture(BaseModel):

@@ -4,6 +4,7 @@ from hashlib import sha256
 from io import BytesIO
 
 import onnx
+import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 from onnx import TensorProto, helper
@@ -12,6 +13,7 @@ from PIL import Image
 from agripredict.api import create_app
 from agripredict.classifier import MAX_BYTES
 from agripredict.contract import CLASSES, IMAGE_SIZE
+from agripredict.image_guard import ImageGuard
 
 
 @pytest.fixture
@@ -58,24 +60,26 @@ def test_trained_mode_reports_missing_artifact(tmp_path, photo):
         assert client.get("/api/v1/diagnoses").json() == []
 
 
-def test_onnx_result_includes_version_and_uncertainty(tmp_path, photo):
+def guarded_model(tmp_path, logits):
     directory = tmp_path / "model"
     directory.mkdir()
     model = directory / "model.onnx"
     graph = helper.make_graph(
         [
-            helper.make_node(
-                "Constant",
-                inputs=[],
-                outputs=["logits"],
-                value=helper.make_tensor("values", TensorProto.FLOAT, [1, 4], [0.0, 0.1, 0.0, 0.0]),
-            )
+            helper.make_node("GlobalAveragePool", ["image"], ["pooled"]),
+            helper.make_node("Flatten", ["pooled"], ["features"]),
+            helper.make_node("Gemm", ["features", "weights", "bias"], ["logits"]),
         ],
         "fixture",
         [helper.make_tensor_value_info("image", TensorProto.FLOAT, [1, 3, IMAGE_SIZE, IMAGE_SIZE])],
         [helper.make_tensor_value_info("logits", TensorProto.FLOAT, [1, 4])],
+        initializer=[
+            helper.make_tensor("weights", TensorProto.FLOAT, [3, 4], [0.0] * 12),
+            helper.make_tensor("bias", TensorProto.FLOAT, [4], logits),
+        ],
     )
     onnx.save(helper.make_model(graph, ir_version=8, opset_imports=[helper.make_opsetid("", 17)]), model)
+    fingerprint = sha256(model.read_bytes()).hexdigest()
     (directory / "manifest.json").write_text(
         json.dumps({
             "schema_version": 1,
@@ -83,10 +87,20 @@ def test_onnx_result_includes_version_and_uncertainty(tmp_path, photo):
             "version": "test-01",
             "class_ids": list(CLASSES),
             "confidence_threshold": 0.65,
-            "onnx_sha256": sha256(model.read_bytes()).hexdigest(),
+            "onnx_sha256": fingerprint,
         }),
         encoding="utf-8",
     )
+    guard = ImageGuard.from_references(
+        onnx_sha256=fingerprint, weights=[-1, 1, -1], intercept=0, threshold=0.5, min_similarity=0.6,
+        tomato=np.array([[-0.73, 0.14, -0.67]]), other=np.array([[0.58, 0.57, 0.58]]),
+    )
+    (directory / "input-guard.json").write_text(guard.model_dump_json(), encoding="utf-8")
+    return directory
+
+
+def test_low_confidence_abstains_and_camera_deduplicates(tmp_path, photo):
+    directory = guarded_model(tmp_path, [0.0, 0.1, 0.0, 0.0])
     operations = tmp_path / "operations"
     operations.mkdir()
     (operations / "reference.json").write_text(json.dumps({
@@ -95,12 +109,9 @@ def test_onnx_result_includes_version_and_uncertainty(tmp_path, photo):
     app = create_app(database_url=f"sqlite:///{tmp_path / 'history.db'}", model_directory=directory)
     with TestClient(app) as client:
         response = client.post("/api/v1/diagnoses", files={"image": photo})
-        assert response.status_code == 201
-        row = response.json()
-        assert row["model"] == {"mode": "trained", "name": "ONNX test", "version": "test-01"}
-        assert row["class_id"] == "early_blight"
-        assert row["uncertain"] is True
-        assert 0.25 < row["confidence"] < 0.65
+        assert response.status_code == 422
+        assert "non concluante" in response.json()["detail"]
+        assert client.get("/api/v1/diagnoses").json() == []
         timestamp = datetime.now(UTC).isoformat()
         for _ in range(2):
             capture = client.post(
@@ -108,9 +119,51 @@ def test_onnx_result_includes_version_and_uncertainty(tmp_path, photo):
                 data={"captured_at": timestamp},
             )
             assert capture.status_code == 200
+            assert capture.json()["camera"]["uncertain"] is True
+            assert capture.json()["alert"] is None
         drift = client.get("/api/v1/operations").json()["drift"]
-        assert drift["sample_count"] == 2
+        assert drift["sample_count"] == 1
         assert drift["status"] == "pending"
+
+
+def test_out_of_scope_upload_and_urgent_trained_alert(tmp_path, photo):
+    directory = guarded_model(tmp_path, [0.0, 0.0, 8.0, 0.0])
+    app = create_app(database_url=f"sqlite:///{tmp_path / 'history.db'}", model_directory=directory)
+    stream = BytesIO()
+    Image.new("RGB", (128, 128), "white").save(stream, "PNG")
+    document = ("document.png", stream.getvalue(), "image/png")
+    with TestClient(app) as client:
+        rejected = client.post("/api/v1/diagnoses", files={"image": document})
+        assert rejected.status_code == 422
+        assert "hors périmètre" in rejected.json()["detail"]
+        assert client.get("/api/v1/diagnoses").json() == []
+        assert client.get("/api/v1/alerts").json() == []
+
+        accepted = client.post("/api/v1/diagnoses", files={"image": photo}, data={"plot": "Serre 2"})
+        assert accepted.status_code == 201
+        diagnosis = accepted.json()
+        assert diagnosis["class_id"] == "late_blight"
+        assert diagnosis["model"]["version"] == "test-01"
+        [alert] = client.get("/api/v1/alerts").json()
+        assert alert["source"] == "manual"
+        assert alert["priority"] == "high"
+        assert alert["diagnosis_id"] == diagnosis["id"]
+
+        start = datetime.now(UTC) - timedelta(minutes=1)
+        for seconds, image in enumerate([photo, photo, document, photo, photo, photo]):
+            capture = client.post(
+                "/api/v1/cameras/serre-2/frames", files={"image": image},
+                data={"captured_at": (start + timedelta(seconds=seconds)).isoformat()},
+            )
+            assert capture.status_code == 200
+            result = capture.json()
+            if image is document:
+                assert result["camera"]["label"] == "Photo hors périmètre"
+            if seconds < 5:
+                assert result["alert"] is None
+            else:
+                assert result["alert"]["source"] == "camera"
+                assert result["alert"]["priority"] == "high"
 
 
 def test_camera_alerts_after_three_observations_and_persist(tmp_path, photo):

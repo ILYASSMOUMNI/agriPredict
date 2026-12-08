@@ -1,6 +1,8 @@
 import 'package:agripredict/api.dart';
 import 'package:agripredict/main.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -72,5 +74,55 @@ void main() {
     expect(sent, isTrue);
     expect(find.byTooltip('Marquer comme lue'), findsNothing);
     await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('transmet seulement la suspicion prioritaire à Android', (
+    tester,
+  ) async {
+    const channel = MethodChannel('agripredict/notifications');
+    final notified = <String>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'show') notified.add(call.arguments['id'] as String);
+      return true;
+    });
+    const model = '{"mode":"trained","name":"ConvNeXt-Base","version":"1"}';
+    const alertFields =
+        '"created_at":"2026-12-06T09:00:00Z","model":$model,'
+        '"label":"Mildiou","read_at":null';
+    var newAlerts = false;
+    final api = ApiClient(
+      client: MockClient((request) async {
+        if (request.url.path.endsWith('/model')) {
+          return http.Response(model, 200);
+        }
+        if (request.url.path.endsWith('/alerts') && newAlerts) {
+          return http.Response(
+            '[{"id":"priority","camera_id":null,"diagnosis_id":"scan",'
+            '"priority":"high",$alertFields},{"id":"standard","camera_id":"camera",'
+            '"priority":"standard",$alertFields}]',
+            200,
+          );
+        }
+        return http.Response('[]', 200);
+      }),
+    );
+    addTearDown(api.close);
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    try {
+      await tester.pumpWidget(AgriPredict(api: api));
+      await tester.pumpAndSettle();
+      newAlerts = true;
+      await tester.pump(const Duration(seconds: 8));
+      await tester.pumpAndSettle();
+      expect(notified, ['priority']);
+      expect(find.text('Suspicion prioritaire · Mildiou'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 8));
+      expect(notified, ['priority']);
+    } finally {
+      await tester.pumpWidget(const SizedBox());
+      debugDefaultTargetPlatformOverride = null;
+      messenger.setMockMethodCallHandler(channel, null);
+    }
   });
 }

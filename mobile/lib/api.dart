@@ -60,23 +60,33 @@ class ApiFailure implements Exception {
 class CameraAlert {
   CameraAlert.fromJson(Map<String, dynamic> json)
     : id = json['id'] as String,
-      cameraId = json['camera_id'] as String,
+      cameraId = json['camera_id'] as String?,
       plot = json['plot'] as String?,
       date = DateTime.parse(json['created_at'] as String).toLocal(),
       label = json['label'] as String,
       model = ModelStatus.fromJson(json['model'] as Map<String, dynamic>),
-      read = json['read_at'] != null;
+      read = json['read_at'] != null,
+      diagnosisId = json['diagnosis_id'] as String?,
+      highPriority = json['priority'] == 'high';
 
   final String id;
-  final String cameraId;
+  final String? cameraId;
   final String? plot;
   final DateTime date;
   final String label;
   final ModelStatus model;
   final bool read;
+  final String? diagnosisId;
+  final bool highPriority;
 
-  String get title =>
-      model.mode == 'demo' ? 'Simulation · $label' : 'Suspicion · $label';
+  String get location => plot ?? cameraId ?? 'Analyse manuelle';
+
+  String get title {
+    if (model.mode == 'demo') return 'Simulation · $label';
+    return highPriority
+        ? 'Suspicion prioritaire · $label'
+        : 'Suspicion · $label';
+  }
 }
 
 class FarmPlot {
@@ -219,7 +229,22 @@ class ApiClient {
           as Map<String, dynamic>;
 
   Uri photoUri(String id) => _uri('diagnoses/$id/photo');
-  Uri reportUri(String id) => _uri('diagnoses/$id/report');
+
+  Future<Uint8List> report(String id) async {
+    final response = await _client
+        .get(_uri('diagnoses/$id/report'))
+        .timeout(_timeout);
+    if (response.statusCode >= 400) _read(response);
+    final bytes = response.bodyBytes;
+    if (response.statusCode != 200 ||
+        bytes.length < 5 ||
+        String.fromCharCodes(bytes, 0, 5) != '%PDF-') {
+      throw const ApiFailure(
+        'Le serveur n’a pas renvoyé un rapport PDF valide.',
+      );
+    }
+    return bytes;
+  }
 
   Future<Uint8List> explanation(String id) async {
     final response = await _client

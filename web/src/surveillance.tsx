@@ -14,7 +14,7 @@ async function capture(video: HTMLVideoElement) {
   return new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/jpeg", 0.85));
 }
 
-export function Surveillance({ model }: { model?: Model }) {
+export function Surveillance({ model, onOpenAnalysis }: { model?: Model; onOpenAnalysis: (id: string) => void }) {
   const [cameras, setCameras] = useState<Camera[]>([]);
   const [alerts, setAlerts] = useState<CameraAlert[]>([]);
   const [cameraId, setCameraId] = useState("webcam");
@@ -50,8 +50,9 @@ export function Surveillance({ model }: { model?: Model }) {
         if (notified.current !== null && permission === "granted" && typeof Notification !== "undefined") {
           for (const alert of alertList.filter(alert => !alert.read_at && !notified.current!.has(alert.id))) {
             try {
-              const notification = new Notification(alert.model.mode === "demo" ? "AgriPredict · Simulation" : "AgriPredict · Alerte caméra", {
-                body: `${alert.label} · ${alert.plot || alert.camera_id}`,
+              const title = alert.model.mode === "demo" ? "Simulation" : alert.priority === "high" ? "Alerte prioritaire" : "Alerte caméra";
+              const notification = new Notification(`AgriPredict · ${title}`, {
+                body: `${alert.label} · ${alert.plot || alert.camera_id || "Analyse manuelle"}`,
                 tag: alert.id,
               });
               notification.onclick = () => {
@@ -170,22 +171,25 @@ export function Surveillance({ model }: { model?: Model }) {
             {cameras.map(camera => <li key={camera.id}>
               <strong>{camera.plot || camera.id}</strong>
               <span>{camera.id} · {dateFormat.format(new Date(camera.last_capture))}</span>
-              <span>{camera.model.mode === "demo" && "Simulation · "}{camera.uncertain ? "Analyse incertaine" : camera.label}</span>
+              <span>{camera.model.mode === "demo" && "Simulation · "}{camera.label}</span>
             </li>)}
           </ul>}
         </div>
         <div>
-          <h3>Alertes caméra <span className="unread">{alerts.filter(alert => !alert.read_at).length} non lue(s)</span></h3>
+          <h3>Alertes <span className="unread">{alerts.filter(alert => !alert.read_at).length} non lue(s)</span></h3>
           {permission === "default" && <button type="button" className="secondary"
             onClick={() => { void Notification.requestPermission().then(setPermission).catch(() => setPermission("unsupported")); }}>
             <Bell size={16} /> Activer les notifications Windows
           </button>}
           {alertError && <p className="error" role="alert">{alertError}</p>}
-          {alerts.length === 0 ? <p className="muted">Les alertes apparaissent ici après trois captures concordantes.</p>
+          {alerts.length === 0 ? <p className="muted">Les alertes signalent les analyses prioritaires et les suspicions détectées par les caméras.</p>
             : <ul className="capture-list" aria-live="polite">
               {alerts.map(alert => <li key={alert.id}>
-                <strong>{alert.model.mode === "demo" ? "Simulation · " : "Suspicion · "}{alert.label}</strong>
-                <span>{alert.plot || alert.camera_id} · {dateFormat.format(new Date(alert.created_at))}</span>
+                <strong>{alert.model.mode === "demo" ? "Simulation · " : alert.priority === "high" ? "Prioritaire · " : "Suspicion · "}{alert.label}</strong>
+                <span>{alert.plot || alert.camera_id || "Analyse manuelle"} · {dateFormat.format(new Date(alert.created_at))}</span>
+                {alert.diagnosis_id && <button type="button" className="text-button" onClick={() => {
+                  if (alert.diagnosis_id) onOpenAnalysis(alert.diagnosis_id);
+                }}>Ouvrir la fiche</button>}
                 {!alert.read_at && <button type="button" className="text-button" onClick={() => void markRead(alert)}>Marquer comme lue</button>}
               </li>)}
             </ul>}

@@ -7,6 +7,7 @@ from typing import Protocol
 from PIL import Image, ImageDraw, ImageOps, UnidentifiedImageError
 
 from .contract import CLASSES, IMAGE_SIZE, MEAN, STD, model_crop
+from .image_guard import ImageGuard, UnsupportedImage, embedding_session, normalized_embedding
 from .schemas import ModelManifest, ModelStatus
 
 MAX_BYTES = 8 * 1024 * 1024
@@ -48,7 +49,7 @@ class DemoClassifier:
 
 
 class OnnxClassifier:
-    def __init__(self, directory: Path):
+    def __init__(self, directory: Path, *, require_guard: bool = False, expose_embedding: bool = False):
         import numpy as np
         import onnxruntime as ort
 
@@ -61,7 +62,19 @@ class OnnxClassifier:
         with model.open("rb") as stream:
             if file_digest(stream, "sha256").hexdigest() != self.manifest.onnx_sha256:
                 raise ValueError("L’empreinte du modèle ONNX ne correspond pas au manifeste.")
-        self.session = ort.InferenceSession(str(model), providers=["CPUExecutionProvider"])
+        options = ort.SessionOptions()
+        options.intra_op_num_threads = 4
+        self.guard = ImageGuard.load(directory, self.manifest.onnx_sha256) if require_guard else None
+        self.feature_name = None
+        if self.guard or expose_embedding:
+            self.session, self.feature_name, feature_size = embedding_session(model, options)
+            if self.guard and len(self.guard.weights) != feature_size:
+                raise ValueError("La dimension du filtre d’image est incompatible.")
+            if self.guard:
+                self.guard_references = self.guard.reference_matrix()
+        else:
+            self.session = ort.InferenceSession(str(model), sess_options=options, providers=["CPUExecutionProvider"])
+        self.output_name = self.session.get_outputs()[0].name
         inputs = self.session.get_inputs()
         if len(inputs) != 1 or inputs[0].shape[1:] != [3, IMAGE_SIZE, IMAGE_SIZE]:
             raise ValueError("Dimensions d’entrée ONNX incompatibles.")
@@ -71,18 +84,37 @@ class OnnxClassifier:
         self.std = np.array(STD, dtype=np.float32)
         self.status = ModelStatus(mode="trained", name=self.manifest.name, version=self.manifest.version)
 
-    def _scores(self, crop: Image.Image):
-        np = self.np
-        pixels = np.asarray(crop, dtype=np.float32) / 255.0
+    def _inputs(self, crop: Image.Image):
+        pixels = self.np.asarray(crop, dtype=self.np.float32) / 255.0
         batch = ((pixels - self.mean) / self.std).transpose(2, 0, 1)[None, ...]
-        (logits,) = self.session.run(None, {self.input_name: np.ascontiguousarray(batch)})
+        return {self.input_name: self.np.ascontiguousarray(batch)}
+
+    def _probabilities(self, logits):
+        np = self.np
         if logits.shape != (1, len(CLASSES)) or not np.isfinite(logits).all():
             raise RuntimeError("Sortie invalide du modèle.")
         scores = np.exp(logits[0] - logits.max())
         return scores / scores.sum()
 
+    def _scores(self, crop: Image.Image):
+        (logits,) = self.session.run([self.output_name], self._inputs(crop))
+        return self._probabilities(logits)
+
+    def embedding(self, image: Image.Image):
+        if self.feature_name is None:
+            raise ValueError("La représentation d’image n’est pas disponible.")
+        (features,) = self.session.run([self.feature_name], self._inputs(model_crop(image)))
+        return normalized_embedding(features)
+
     def predict(self, image: Image.Image) -> Prediction:
-        scores = self._scores(model_crop(image))
+        crop = model_crop(image)
+        if self.guard:
+            logits, features = self.session.run([self.output_name, self.feature_name], self._inputs(crop))
+            if not self.guard.accepts(normalized_embedding(features), self.guard_references):
+                raise UnsupportedImage("Photo hors périmètre. Cadrez une seule feuille de tomate en gros plan.")
+            scores = self._probabilities(logits)
+        else:
+            scores = self._scores(crop)
         index = int(scores.argmax())
         confidence = float(scores[index])
         return Prediction(

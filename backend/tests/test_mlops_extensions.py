@@ -100,7 +100,9 @@ def test_guidance_human_in_the_loop_and_retraining_zip_export(tmp_path):
         assert len(guidance["immediate_actions"]) >= 2
 
         uncertain_guidance = client.get("/api/v1/guidance/late_blight?uncertain=true").json()
-        assert "Vérification recommandée" in uncertain_guidance["urgency_label"]
+        assert uncertain_guidance["urgency_label"] == "Nouvelle photo requise"
+        assert uncertain_guidance["class_id"] == "uncertain"
+        assert uncertain_guidance["biological_treatments"] == []
 
         # 2. Analyse + fiche enrichie + PDF
         created = client.post("/api/v1/diagnoses", files={"image": photo}, data={"plot": "Serre 1"}).json()

@@ -14,6 +14,16 @@ build/
 .flutter-plugins-dependencies
 local.properties
 data/
+!/data/
+/data/*
+!/data/test-photos/
+/data/test-photos/*
+!/data/test-photos/0[1-9]-*.jpg
+!/data/test-photos/10-leaf-mold.jpg
+!/data/test-photos/attribution.txt
+!/backend/agripredict/data/
+/backend/agripredict/data/*
+!/backend/agripredict/data/input-guard-*.json
 artifacts/
 mlruns/
 mlartifacts/

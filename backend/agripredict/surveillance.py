@@ -7,12 +7,20 @@ from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from .drift import Monitor
+from .guidance import advice_for
 from .schemas import CameraAlert, CameraCapture, CameraStatus, Diagnosis
 from .storage import History
 
 REQUIRED_CAPTURES = 3
 MAX_CAPTURE_GAP = timedelta(minutes=5)
 ALERT_COOLDOWN = timedelta(minutes=30)
+
+
+def alert_priority(diagnosis: Diagnosis) -> str:
+    if diagnosis.model.mode == "trained" and not diagnosis.uncertain:
+        if advice_for(diagnosis.class_id).urgency == "high":
+            return "high"
+    return "standard"
 
 
 class CameraState(BaseModel):
@@ -69,6 +77,7 @@ class CameraState(BaseModel):
                 plot=diagnosis.plot,
                 label=diagnosis.label,
                 model=diagnosis.model,
+                priority=alert_priority(diagnosis),
             ),
         )
 
@@ -108,14 +117,33 @@ class Surveillance:
                 update(self.cameras).where(self.cameras.c.id == camera_id).values(payload=state.model_dump_json())
             )
             if result.alert is not None:
-                connection.execute(insert(self.alerts).values(
-                    id=result.alert.id,
-                    created_at=result.alert.created_at.isoformat(),
-                    payload=result.alert.model_dump_json(),
-                ))
+                self._insert_alert(connection, result.alert)
             if accepted and self.monitor and brightness is not None:
                 self.monitor.add_capture(connection, diagnosis, brightness)
             return result
+
+    def add_manual_alert(self, connection, diagnosis: Diagnosis):
+        if alert_priority(diagnosis) != "high":
+            return
+        alert = CameraAlert(
+            id=diagnosis.id,
+            camera_id=None,
+            created_at=diagnosis.created_at,
+            plot=diagnosis.plot,
+            label=diagnosis.label,
+            model=diagnosis.model,
+            source="manual",
+            priority="high",
+            diagnosis_id=diagnosis.id,
+        )
+        self._insert_alert(connection, alert)
+
+    def _insert_alert(self, connection, alert: CameraAlert):
+        connection.execute(insert(self.alerts).values(
+            id=alert.id,
+            created_at=alert.created_at.isoformat(),
+            payload=alert.model_dump_json(),
+        ))
 
     def camera_statuses(self) -> list[CameraStatus]:
         with self.engine.connect() as connection:

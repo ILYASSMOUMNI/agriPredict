@@ -1,9 +1,9 @@
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import 'api.dart';
+import 'report.dart';
 
 const reviewLabels = {
   'pending': 'À vérifier',
@@ -114,19 +114,6 @@ class _AnalysisPageState extends State<AnalysisPage> {
     }
   }
 
-  Future<void> _download() async {
-    try {
-      if (!await launchUrl(
-        widget.api.reportUri(widget.id),
-        mode: LaunchMode.externalApplication,
-      )) {
-        _showError(const ApiFailure('Impossible d’ouvrir le rapport PDF.'));
-      }
-    } catch (_) {
-      _showError(const ApiFailure('Impossible d’ouvrir le rapport PDF.'));
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final detail = _detail;
@@ -162,6 +149,7 @@ class _AnalysisPageState extends State<AnalysisPage> {
                   const SizedBox(height: 12),
                   if (detail.hasPhoto) _Photo(id: widget.id, api: widget.api),
                   if (detail.hasPhoto &&
+                      !detail.diagnosis.uncertain &&
                       detail.diagnosis.model.mode == 'trained' &&
                       image == null)
                     OutlinedButton.icon(
@@ -222,9 +210,14 @@ class _AnalysisPageState extends State<AnalysisPage> {
                     child: const Text('Enregistrer le suivi'),
                   ),
                   OutlinedButton.icon(
-                    onPressed: _download,
+                    onPressed: () => Navigator.of(context).push<void>(
+                      MaterialPageRoute(
+                        builder: (_) =>
+                            ReportPage(id: widget.id, api: widget.api),
+                      ),
+                    ),
                     icon: const Icon(Icons.picture_as_pdf_outlined),
-                    label: const Text('Télécharger le PDF'),
+                    label: const Text('Ouvrir le rapport PDF'),
                   ),
                 ],
               ],

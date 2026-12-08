@@ -98,21 +98,15 @@ _PROTOCOLS: dict[str, AgronomicAdvice] = {
 
 
 def advice_for(class_id: str, *, uncertain: bool = False) -> AgronomicAdvice:
-    base = _PROTOCOLS.get(class_id, _PROTOCOLS["healthy"])
-    if not uncertain:
-        return base
-    return base.model_copy(
-        update={
-            "urgency": "medium" if base.urgency == "high" else base.urgency,
-            "urgency_label": f"Vérification recommandée ({base.urgency_label})",
-            "summary": (
-                f"Confiance du modèle inférieure au seuil : {base.summary} "
-                "Reprenez une photo nette à la lumière naturelle et validez via la fiche expert avant traitement."
-            ),
-            "immediate_actions": [
-                "Reprendre une photo rapprochée et bien éclairée (recto et verso de la feuille).",
-                "Confirmer ou corriger la prédiction dans la fiche de suivi (Human-in-the-Loop).",
-                *base.immediate_actions,
-            ],
-        }
+    if not uncertain and class_id in _PROTOCOLS:
+        return _PROTOCOLS[class_id]
+    return AgronomicAdvice(
+        class_id="uncertain",
+        urgency="low",
+        urgency_label="Nouvelle photo requise",
+        summary="Cadrez une seule feuille de tomate, nette et bien éclairée.",
+        symptoms_to_confirm=[],
+        immediate_actions=["Reprendre une photo rapprochée de la feuille."],
+        biological_treatments=[],
+        prevention=[],
     )

@@ -88,7 +88,9 @@ def register(client: MlflowClient, root: Path, model: Path):
             staging.mkdir()
             for filename in ("manifest.json", "evaluation.json", "model.onnx"):
                 shutil.copyfile(model / filename, staging / filename)
-            check = check_model(staging, root / "operations" / "fixtures")
+            if (model / "input-guard.json").is_file():
+                shutil.copyfile(model / "input-guard.json", staging / "input-guard.json")
+            check = check_model(staging, root / "operations" / "fixtures", require_guard=True)
             if not check.passed:
                 raise ValueError("Le candidat a échoué au contrôle des quatre classes.")
             staging.rename(bundle)
@@ -121,7 +123,7 @@ def promote(client: MlflowClient, root: Path, version_number: str):
         directory=version.tags["bundle"],
     )
     bundle = deployment_directory(root, deployment)
-    check = check_model(bundle, root / "operations" / "fixtures")
+    check = check_model(bundle, root / "operations" / "fixtures", require_guard=True)
     if not check.passed or check.model_version != deployment.model_version or check.onnx_sha256 != version.tags["onnx_sha256"]:
         raise ValueError("La version enregistrée a échoué au contrôle de promotion.")
     try:

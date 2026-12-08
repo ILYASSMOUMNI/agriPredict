@@ -17,6 +17,7 @@ from .drift import DriftSimulation, Monitor, measure_light
 from .feedback import FeedbackLoop
 from .followup import FollowUp, PlotExists
 from .guidance import advice_for
+from .image_guard import UnsupportedImage
 from .llm_advisor import AgronomicAdvisor, _gemini_api_key
 from .release import ReleaseCheck, deployment_directory, read_deployment
 from .reports import analysis_report
@@ -65,10 +66,10 @@ def create_app(
     path = override or artifact_root / "model"
     operations = artifact_root / "operations"
     monitor = Monitor(history, operations / "reference.json")
-    followup = FollowUp(history, monitor)
+    surveillance = Surveillance(history, monitor)
+    followup = FollowUp(history, monitor, surveillance)
     feedback_loop = FeedbackLoop(history)
     advisor = AgronomicAdvisor(history)
-    surveillance = Surveillance(history, monitor)
     webhooks = WebhookNotifier()
     configured_mode = mode or os.getenv("AGRIPREDICT_MODE", "trained")
     if configured_mode not in {"trained", "demo"}:
@@ -87,7 +88,7 @@ def create_app(
                     deployment = read_deployment(artifact_root) if override is None else None
                     path = deployment_directory(artifact_root, deployment) if deployment else (override or artifact_root / "model")
                     if path.exists():
-                        loaded = OnnxClassifier(path)
+                        loaded = OnnxClassifier(path, require_guard=True)
                         if deployment and loaded.status.version != deployment.model_version:
                             raise ValueError("Le modèle chargé diffère de la version déployée.")
                         classifier = loaded
@@ -217,19 +218,26 @@ def create_app(
             raise HTTPException(503, "Aucun modèle entraîné n’est chargé.")
         try:
             prediction = classifier.predict(photo)
+        except UnsupportedImage:
+            class_id, label, confidence, uncertain = "unsupported", "Photo hors périmètre", None, True
         except Exception as error:
             logger.exception("Échec de l’inférence.")
             raise HTTPException(503, "Le modèle n’a pas pu analyser la photo.") from error
+        else:
+            class_id = prediction.class_id
+            label = CLASSES[class_id]
+            confidence = prediction.confidence
+            uncertain = prediction.uncertain
         filename = (image.filename or "photo").replace("\\", "/").split("/")[-1][:255]
         diagnosis = Diagnosis(
             id=str(uuid4()),
             created_at=datetime.now(UTC),
             filename=filename or "photo",
             plot=plot.strip() or None if plot else None,
-            class_id=prediction.class_id,
-            label=CLASSES[prediction.class_id],
-            confidence=prediction.confidence,
-            uncertain=prediction.uncertain,
+            class_id=class_id,
+            label=label,
+            confidence=confidence,
+            uncertain=uncertain,
             model=classifier.status,
         )
         return diagnosis, photo
@@ -241,6 +249,12 @@ def create_app(
         plot: Annotated[str | None, Form(max_length=100)] = None,
     ):
         diagnosis, photo = classify_upload(image, plot)
+        if diagnosis.uncertain:
+            if diagnosis.class_id == "unsupported":
+                detail = "Photo hors périmètre. Cadrez une seule feuille de tomate en gros plan."
+            else:
+                detail = "Analyse non concluante. Réessayez avec une photo nette d’une feuille de tomate, prise de près et bien éclairée."
+            raise HTTPException(422, detail)
         followup.save_capture(diagnosis, photo)
         background_tasks.add_task(webhooks.notify_diagnosis, diagnosis)
         return diagnosis
@@ -289,7 +303,7 @@ def create_app(
         detail = followup.analysis(str(analysis_id))
         if detail is None:
             raise HTTPException(404, "Analyse introuvable.")
-        saved_advice = advisor.get_saved(str(analysis_id))
+        saved_advice = advisor.get_saved(str(analysis_id)) if not detail.diagnosis.uncertain else None
         return detail.model_copy(
             update={
                 "guidance": saved_advice or advice_for(detail.diagnosis.class_id, uncertain=detail.diagnosis.uncertain),
@@ -300,6 +314,8 @@ def create_app(
     @app.post("/api/v1/diagnoses/{analysis_id}/plan", response_model=AnalysisDetail)
     def generate_llm_plan(analysis_id: UUID, request: PlanRequest | None = None):
         detail = get_analysis(analysis_id)
+        if detail.diagnosis.uncertain:
+            return detail
         req = request or PlanRequest()
         saved = advisor.get_saved(str(analysis_id))
         if saved is not None and not req.farmer_context.strip():
@@ -346,6 +362,8 @@ def create_app(
     @app.get("/api/v1/diagnoses/{analysis_id}/explanation")
     def explanation(analysis_id: UUID):
         result = get_analysis(analysis_id).diagnosis
+        if result.uncertain:
+            raise HTTPException(409, "L’explication nécessite un résultat concluant.")
         crop = followup.media(str(analysis_id), crop=True)
         if crop is None:
             raise HTTPException(404, "Photo indisponible pour cette analyse.")
@@ -383,7 +401,7 @@ def create_app(
         if not now - timedelta(minutes=10) <= captured_at <= now + timedelta(seconds=30):
             raise HTTPException(422, "L’horodatage de la capture est trop éloigné de celui du serveur.")
         diagnosis, photo = classify_upload(image, plot)
-        brightness = measure_light(photo) if diagnosis.model.mode == "trained" else None
+        brightness = measure_light(photo) if diagnosis.model.mode == "trained" and diagnosis.class_id != "unsupported" else None
         capture = surveillance.record(camera_id, captured_at, diagnosis, brightness)
         if capture.alert is not None:
             background_tasks.add_task(webhooks.notify_camera_alert, capture.alert)

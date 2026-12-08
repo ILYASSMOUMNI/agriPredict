@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from .classifier import MAX_BYTES, OnnxClassifier, decode_image
 from .contract import CLASSES
 from .drift import measure_light
+from .image_guard import UnsupportedImage
 
 FIXTURE_MANIFEST = Path("training/release-fixtures.json")
 FIXTURE_DIR = Path("artifacts/operations/fixtures")
@@ -112,13 +113,21 @@ def prepare_fixtures(directory: Path):
     print(f"{len(files)} photos PlantVillage vérifiées.")
 
 
-def check_model(model_directory: Path, fixtures: Path) -> ReleaseCheck:
-    classifier = OnnxClassifier(model_directory)
+def check_model(model_directory: Path, fixtures: Path, *, require_guard: bool = False) -> ReleaseCheck:
+    classifier = OnnxClassifier(model_directory, require_guard=require_guard)
     examples = []
     for item in fixture_metadata()["images"]:
         if item["role"] != "smoke":
             continue
-        prediction = classifier.predict(decode_image(fixture_bytes(fixtures, item)))
+        image = decode_image(fixture_bytes(fixtures, item))
+        try:
+            prediction = classifier.predict(image)
+        except UnsupportedImage:
+            examples.append(ExampleResult(
+                image=item["name"], expected=item["class_id"], predicted="unsupported",
+                confidence=None, uncertain=True,
+            ))
+            continue
         examples.append(ExampleResult(
             image=item["name"], expected=item["class_id"], predicted=prediction.class_id,
             confidence=round(prediction.confidence, 6) if prediction.confidence is not None else None,

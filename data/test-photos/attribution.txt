@@ -1,0 +1,19 @@
+AgriPredict test photos — tomato leaves for each supported class from the PlantVillage color test split.
+Source: Sharada P. Mohanty, David P. Hughes and Marcel Salathé, PlantVillage-Dataset.
+https://github.com/spMohanty/PlantVillage-Dataset
+Split source and license: https://huggingface.co/datasets/mohanty/PlantVillage
+Creative Commons Attribution-ShareAlike 3.0. File names changed for the demo.
+
+Additional photos copied unchanged from commit 7f7ecc7e1eaca78107e3affe7cb5abd9427e139a.
+05-early-blight.jpg = raw/color/Tomato___Early_blight/5390d8c0-5781-47cf-8d0a-482e000a01f3___RS_Erly.B 7400.JPG
+  SHA-256 7d2ca214c83e649dcc75cb951689abcc0e9305a9b103697ffba67ff91a7115fa
+06-early-blight.jpg = raw/color/Tomato___Early_blight/04747279-48b2-4ce1-932b-e511424beb6b___RS_Erly.B 8240.JPG
+  SHA-256 6d212f360c48da8c6f6563291b60e60bd5c215f981320adde51c6bf6bdddb855
+07-late-blight.jpg = raw/color/Tomato___Late_blight/008ebb44-eb77-4843-b621-4b88b5df7d43___RS_Late.B 5188.JPG
+  SHA-256 70b1ba8718a4d1ef490adbced041915bf6a711c35751af8e059de3f5503c829b
+08-late-blight.jpg = raw/color/Tomato___Late_blight/9a1a1ad7-f715-40a5-b136-0e0d1618ef60___RS_Late.B 6120.JPG
+  SHA-256 82e68984383cbe646992be203b4651e50538faf0e8fb8a6c4e2de00480da8bf2
+09-leaf-mold.jpg = raw/color/Tomato___Leaf_Mold/2715ba21-6d2a-485a-bd10-ea6e8177250d___Crnl_L.Mold 6863.JPG
+  SHA-256 e70f9fc069cd45359773cba96c328a147bb90fdbf805042cb6ae1ec4578bc78d
+10-leaf-mold.jpg = raw/color/Tomato___Leaf_Mold/4a46bb5d-fbbc-4607-82f0-ed5b98da8a9b___Crnl_L.Mold 6721.JPG
+  SHA-256 1f6e8f99f08287ee4badd3d3d50a044664a0049dfa568a379686d508bedf8497

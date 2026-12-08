@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 
 import 'api.dart';
 import 'followup.dart';
+import 'notifications.dart';
 
 void main() => runApp(const AgriPredict());
 
@@ -55,6 +56,7 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
   bool _loadingAlerts = false;
   bool _loadedAlerts = false;
   String? _alertsError;
+  String? _notificationStatus;
   final _markingAlerts = <String>{};
   Diagnosis? _result;
   Uint8List? _photo;
@@ -110,14 +112,22 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
         (alert) => !alert.read && !previouslySeen.contains(alert.id),
       );
       if (_loadedAlerts && latest.isNotEmpty) {
+        for (final alert in latest) {
+          unawaited(MobileNotifications.show(alert));
+        }
+        final alert = latest.first;
         final messenger = ScaffoldMessenger.of(context);
         messenger.hideCurrentSnackBar();
         messenger.showSnackBar(
           SnackBar(
-            content: Text(latest.first.title),
+            content: Text(alert.title),
             action: SnackBarAction(
               label: 'Voir',
-              onPressed: () => setState(() => _tab = 2),
+              onPressed: () {
+                setState(() => _tab = 2);
+                final id = alert.diagnosisId;
+                if (id != null) unawaited(_openAnalysis(id));
+              },
             ),
           ),
         );
@@ -236,6 +246,7 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
         _history = [diagnosis, ..._history].take(30).toList();
         _connectionError = null;
       });
+      unawaited(_refreshAlerts());
     } on ApiFailure catch (error) {
       if (mounted) setState(() => _error = error.message);
     } catch (_) {
@@ -353,11 +364,32 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
     if (mounted) await _refresh();
   }
 
+  Future<void> _enableNotifications() async {
+    bool enabled;
+    try {
+      enabled = await MobileNotifications.requestPermission();
+    } catch (_) {
+      enabled = false;
+    }
+    if (!mounted) return;
+    setState(
+      () => _notificationStatus = enabled
+          ? 'Notifications Android activées.'
+          : 'Autorisez les notifications dans les réglages Android.',
+    );
+  }
+
   List<Widget> _alertContent(BuildContext context) {
     final localization = MaterialLocalizations.of(context);
     return [
-      Text('Alertes caméra', style: Theme.of(context).textTheme.headlineMedium),
+      Text('Alertes', style: Theme.of(context).textTheme.headlineMedium),
       const SizedBox(height: 12),
+      if (MobileNotifications.available)
+        OutlinedButton(
+          onPressed: _enableNotifications,
+          child: const Text('Activer les notifications Android'),
+        ),
+      if (_notificationStatus != null) Text(_notificationStatus!),
       if (_alertsError != null) _Notice(_alertsError!),
       if (_alerts.isEmpty && _alertsError == null)
         Text(
@@ -376,11 +408,14 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
             ),
             title: Text(alert.title),
             subtitle: Text(
-              '${alert.plot ?? alert.cameraId}\n'
+              '${alert.location}\n'
               '${localization.formatMediumDate(alert.date)} · '
               '${localization.formatTimeOfDay(TimeOfDay.fromDateTime(alert.date))}',
             ),
             isThreeLine: true,
+            onTap: alert.diagnosisId == null
+                ? null
+                : () => _openAnalysis(alert.diagnosisId!),
             trailing: alert.read
                 ? null
                 : IconButton(

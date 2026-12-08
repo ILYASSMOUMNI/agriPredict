@@ -237,7 +237,7 @@ function App() {
           </p>}
         </section>
         <PlotWorkspace plots={plots} refreshKey={refreshKey} onCreate={item => setPlots(items => [...items, item])} onOpen={setOpened} />
-        <Surveillance model={model} />
+        <Surveillance model={model} onOpenAnalysis={setOpened} />
         <ModelCard model={model} />
         <Operations />
       </main>

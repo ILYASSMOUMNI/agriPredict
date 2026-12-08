@@ -11,6 +11,7 @@ from .contract import model_crop
 from .drift import Monitor, measure_light
 from .schemas import AnalysisDetail, Diagnosis, Plot, PlotDetail, PlotDraft, Review, ReviewUpdate
 from .storage import History
+from .surveillance import Surveillance
 
 
 class PlotExists(ValueError):
@@ -18,9 +19,10 @@ class PlotExists(ValueError):
 
 
 class FollowUp:
-    def __init__(self, history: History, monitor: Monitor | None = None):
+    def __init__(self, history: History, monitor: Monitor | None = None, surveillance: Surveillance | None = None):
         self.history = history
         self.monitor = monitor
+        self.surveillance = surveillance
         self.engine = history.engine
         self.details = Table(
             "analysis_followup",
@@ -63,6 +65,8 @@ class FollowUp:
             ))
             if self.monitor and brightness is not None:
                 self.monitor.add_capture(connection, diagnosis, brightness)
+            if self.surveillance:
+                self.surveillance.add_manual_alert(connection, diagnosis)
 
     @staticmethod
     def _detail(row) -> AnalysisDetail:

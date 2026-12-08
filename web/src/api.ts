@@ -27,12 +27,15 @@ export type Camera = {
 
 export type CameraAlert = {
   id: string;
-  camera_id: string;
+  camera_id: string | null;
   created_at: string;
   plot: string | null;
   label: string;
   model: Model;
   read_at: string | null;
+  source: "camera" | "manual";
+  priority: "standard" | "high";
+  diagnosis_id: string | null;
 };
 
 export type AgronomicAdvice = {

@@ -244,9 +244,9 @@ export function AnalysisDialog({ id, plots, activeModel, onClose, onSaved }: {
       setPlot(item.diagnosis.plot || "");
       setNote(item.review.note);
       setStatus(item.review.status);
-      setCorrectedClass(item.feedback?.true_class_id || item.diagnosis.class_id);
+      setCorrectedClass(item.feedback?.true_class_id || (item.diagnosis.uncertain ? "" : item.diagnosis.class_id));
       setFeedbackComment(item.feedback?.comment || "");
-      if (item.guidance?.source !== "llm") {
+      if (!item.diagnosis.uncertain && item.guidance?.source !== "llm") {
         void generateLlmPlan(id).then(updated => { if (alive.current) setDetail(updated); }).catch(() => undefined);
       }
     }).catch(cause => { if (alive.current) setError(cause.message); });
@@ -314,7 +314,7 @@ export function AnalysisDialog({ id, plots, activeModel, onClose, onSaved }: {
   }
 
   const result = detail?.diagnosis;
-  const canExplain = result?.model.mode === "trained" && result.model.version === activeModel?.version && detail?.has_photo;
+  const canExplain = result?.model.mode === "trained" && !result.uncertain && result.model.version === activeModel?.version && detail?.has_photo;
   return <dialog className="analysis-dialog" ref={dialog} onCancel={onClose} aria-labelledby="analysis-detail-title">
     <div className="section-heading">
       <h2 id="analysis-detail-title">Fiche d’analyse</h2>
@@ -343,14 +343,16 @@ export function AnalysisDialog({ id, plots, activeModel, onClose, onSaved }: {
       </button>}
       {detail.guidance && <div className={`advice-box urgency-${detail.guidance.urgency}`}>
         <div className="advice-head">
-          <strong>Plan d’action agronomique</strong>
+          <strong>{result.uncertain ? "Conseils pour reprendre la photo" : "Plan d’action agronomique"}</strong>
           <span className={`urgency ${detail.guidance.urgency}`}>{detail.guidance.urgency_label}</span>
         </div>
         <p>{detail.guidance.summary}</p>
         <h4>Actions immédiates</h4>
         <ul>{detail.guidance.immediate_actions.map(step => <li key={step}>{step}</li>)}</ul>
-        <h4>Traitements biologiques &amp; préventifs</h4>
-        <ul>{detail.guidance.biological_treatments.map(step => <li key={step}>{step}</li>)}</ul>
+        {detail.guidance.biological_treatments.length > 0 && <>
+          <h4>Traitements biologiques &amp; préventifs</h4>
+          <ul>{detail.guidance.biological_treatments.map(step => <li key={step}>{step}</li>)}</ul>
+        </>}
       </div>}
       <div className="feedback-box">
         <div className="section-heading">
@@ -361,13 +363,14 @@ export function AnalysisDialog({ id, plots, activeModel, onClose, onSaved }: {
         </div>
         <p className="muted">Validez ou corrigez la prédiction pour calculer la précision terrain et préparer le dataset de réentraînement.</p>
         <div className="feedback-controls">
-          <button type="button" className="secondary" disabled={feedbackSaving} onClick={() => void submitExpertFeedback(true)}>
+          <button type="button" className="secondary" disabled={feedbackSaving || result.uncertain} onClick={() => void submitExpertFeedback(true)}>
             <CheckCircle2 size={15} aria-hidden /> Prédiction correcte
           </button>
           <select aria-label="Classe réelle" value={correctedClass} onChange={event => setCorrectedClass(event.target.value)}>
+            {result.uncertain && <option value="" disabled>Choisir la classe réelle</option>}
             {Object.entries(classLabels).map(([cid, label]) => <option key={cid} value={cid}>{label}</option>)}
           </select>
-          <button type="button" className="secondary" disabled={feedbackSaving} onClick={() => void submitExpertFeedback(false)}>
+          <button type="button" className="secondary" disabled={feedbackSaving || !correctedClass} onClick={() => void submitExpertFeedback(false)}>
             <ShieldAlert size={15} aria-hidden /> Corriger la classe
           </button>
         </div>
