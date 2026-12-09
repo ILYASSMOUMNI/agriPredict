@@ -1,8 +1,8 @@
 import { Camera, CheckCircle2, ChevronRight, CloudRain, FileDown, Plus, ScanSearch, ShieldAlert, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
-  analysisPhoto, analysisReport, createPlot, generateLlmPlan, getAnalysis, getEvaluation, getModelComparison, getPlot, getPlotWeatherRisk, loadExplanation, saveFeedback, saveReview,
-  type AnalysisDetail, type Evaluation, type Model, type ModelBenchmark, type Plot, type PlotDetail, type ReviewStatus, type WeatherRiskReport,
+  analysisPhoto, analysisReport, createPlot, generateLlmPlan, getAnalysis, getPlot, getPlotWeatherRisk, loadExplanation, saveFeedback, saveReview,
+  type AnalysisDetail, type Model, type Plot, type PlotDetail, type ReviewStatus, type WeatherRiskReport,
 } from "./api";
 
 export const reviewLabels: Record<ReviewStatus, string> = {
@@ -397,59 +397,4 @@ export function AnalysisDialog({ id, plots, activeModel, onClose, onSaved }: {
       </form>
     </> : !error && <p className="muted" role="status">Chargement de l’analyse…</p>}
   </dialog>;
-}
-
-export function ModelCard({ model }: { model?: Model }) {
-  const [data, setData] = useState<Evaluation | null>();
-  const [comparison, setComparison] = useState<ModelBenchmark[]>([]);
-  useEffect(() => {
-    let active = true;
-    if (model?.mode === "trained") {
-      getEvaluation().then(value => { if (active) setData(value); }).catch(() => { if (active) setData(null); });
-      getModelComparison().then(value => { if (active) setComparison(value); }).catch(() => { if (active) setComparison([]); });
-    }
-    return () => { active = false; };
-  }, [model?.mode, model?.version]);
-  const evaluation = model?.mode === "trained" && data?.model_version === model.version ? data : null;
-  return <section className="panel work-section" id="modele">
-    <div className="section-heading"><h2>Fiche modèle</h2>
-      {model?.name && <span className="status">{model.name}</span>}
-    </div>
-    <p className="muted">Classification des feuilles de tomate sur quatre classes. L’évaluation interne utilise des feuilles PlantVillage séparées de l’entraînement.</p>
-    {comparison.length > 1 && <div className="table-wrap model-comparison">
-      <table><caption>Comparaison des modèles · test interne PlantVillage</caption>
-        <thead><tr><th scope="col">Modèle</th><th scope="col">F1 macro · validation</th><th scope="col">F1 macro · test</th><th scope="col">Erreurs sur le test</th></tr></thead>
-        <tbody>{comparison.map(row => <tr key={row.name}>
-          <th scope="row">{row.name}</th>
-          <td>{scoreText(row.validation_f1_macro)}</td>
-          <td>{scoreText(row.test_f1_macro)}</td>
-          <td>{row.test_errors} / {row.test_images.toLocaleString("fr-FR")}</td>
-        </tr>)}</tbody>
-      </table>
-    </div>}
-    {evaluation ? <>
-      <div className="model-metrics">
-        <div><span>F1 macro · validation</span><strong>{scoreText(evaluation.metrics.best_validation_f1_macro)}</strong></div>
-        <div><span>F1 macro · test</span><strong>{scoreText(evaluation.metrics.test_f1_macro)}</strong></div>
-      </div>
-      <div className="plot-grid">
-        <div className="chart-box">
-          <h4>Rappel par classe sur le test</h4>
-          {evaluation.class_ids.map(id => <div className="chart-row" key={id}>
-            <span>{classLabels[id] ?? id}</span><strong>{scoreText(evaluation.metrics[`test_recall_${id}`])}</strong>
-            <meter value={evaluation.metrics[`test_recall_${id}`]} min={0} max={1} aria-label={classLabels[id] ?? id} />
-          </div>)}
-        </div>
-        <div className="table-wrap">
-          <table className="matrix"><caption>Matrice de confusion · lignes réelles, colonnes prédites</caption>
-            <thead><tr><th scope="col">Classe</th>{evaluation.class_ids.map(id => <th scope="col" key={id}>{classLabels[id] ?? id}</th>)}</tr></thead>
-            <tbody>{evaluation.test_confusion_matrix.map((numbers, index) => <tr key={evaluation.class_ids[index]}>
-              <th scope="row">{classLabels[evaluation.class_ids[index]]}</th>
-              {numbers.map((value, column) => <td className={column === index ? "matrix-match" : ""} key={column}>{value}</td>)}
-            </tr>)}</tbody>
-          </table>
-        </div>
-      </div>
-    </> : <p className="muted">Rapport d’évaluation indisponible pour cette version.</p>}
-  </section>;
 }

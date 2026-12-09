@@ -15,7 +15,7 @@ CLASS_FOLDERS = {
     "Tomato___Leaf_Mold": "leaf_mold",
 }
 
-
+#Fonction pour sélectionner les lignes pertinentes à partir des fichiers de splits et de la carte des feuilles.
 def select_rows(split_file, leaf_map):
     rows = []
     for line in Path(split_file).read_text(encoding="utf-8").splitlines():
@@ -34,17 +34,17 @@ def select_rows(split_file, leaf_map):
         rows.append({"image": str(path), "class_id": CLASS_FOLDERS[class_folder], "leaf_id": leaf_id})
     return rows
 
-
+# Fonction pour créer les splits d'entraînement, de validation et de test en utilisant les fichiers fournis et la carte des feuilles.
 def split_validation(rows, seed):
     result = {"train": [], "validation": []}
     for class_id in CLASS_FOLDERS.values():
         subset = [row for row in rows if row["class_id"] == class_id]
+        # Faire un split de validation en utilisant GroupShuffleSplit pour éviter que les images de la même feuille se retrouvent dans les deux ensembles.
         splitter = GroupShuffleSplit(n_splits=1, test_size=0.2, random_state=seed)
         train, validation = next(splitter.split(subset, groups=[row["leaf_id"] for row in subset]))
         result["train"].extend(subset[index] for index in train)
         result["validation"].extend(subset[index] for index in validation)
     return result
-
 
 def make_splits(train_file, test_file, leaf_map, seed):
     test = select_rows(test_file, leaf_map)
@@ -53,7 +53,7 @@ def make_splits(train_file, test_file, leaf_map, seed):
     train = [row for row in original_train if row["leaf_id"] not in held_out_groups]
     return {**split_validation(train, seed), "test": test}, len(original_train) - len(train)
 
-
+# Fonction principale pour préparer le jeu de données PlantVillage en téléchargeant les fichiers nécessaires, en créant les splits et en enregistrant les images et les métadonnées.
 def prepare(output, revision, seed):
     from huggingface_hub import HfApi, hf_hub_download
 
