@@ -1,5 +1,5 @@
 name: agripredict
-description: Analyse foliaire sur Android et sur le web.
+description: Analyse foliaire sur Android, iOS et sur le web.
 publish_to: none
 version: 0.1.0+1
 
@@ -15,6 +15,7 @@ dependencies:
   image_picker: ^1.2.1
   pdfrx: 2.2.24
   file_picker: ^10.3.10
+  shared_preferences: ^2.5.4
   web: ^1.1.1
 
 dev_dependencies:

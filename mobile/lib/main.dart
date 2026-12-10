@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:image_picker/image_picker.dart';
@@ -8,6 +10,7 @@ import 'package:image_picker/image_picker.dart';
 import 'api.dart';
 import 'followup.dart';
 import 'notifications.dart';
+import 'server_settings.dart';
 
 void main() => runApp(const AgriPredict());
 
@@ -32,14 +35,25 @@ class AgriPredict extends StatelessWidget {
         ),
         appBarTheme: const AppBarTheme(backgroundColor: background),
       ),
-      home: ScanPage(api: api),
+      home:
+          !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS && api == null
+          ? ServerSettings(
+              builder: (address, edit) => ScanPage(
+                key: ValueKey(address),
+                baseUrl: address,
+                editServer: edit,
+              ),
+            )
+          : ScanPage(api: api),
     );
   }
 }
 
 class ScanPage extends StatefulWidget {
-  const ScanPage({super.key, this.api});
+  const ScanPage({super.key, this.api, this.baseUrl, this.editServer});
   final ApiClient? api;
+  final String? baseUrl;
+  final VoidCallback? editServer;
 
   @override
   State<ScanPage> createState() => _ScanPageState();
@@ -48,7 +62,7 @@ class ScanPage extends StatefulWidget {
 class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
   final _plot = TextEditingController();
   final _picker = ImagePicker();
-  late final _api = widget.api ?? ApiClient();
+  late final _api = widget.api ?? ApiClient(baseUrl: widget.baseUrl);
   ModelStatus? _model;
   List<Diagnosis> _history = [];
   List<CameraAlert> _alerts = [];
@@ -270,6 +284,12 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
           ],
         ),
         actions: [
+          if (widget.editServer != null)
+            IconButton(
+              onPressed: _analyzing ? null : widget.editServer,
+              tooltip: 'Adresse du serveur',
+              icon: const Icon(Icons.settings_outlined),
+            ),
           if (_tab != 3)
             IconButton(
               onPressed: _tab == 2

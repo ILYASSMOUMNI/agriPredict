@@ -65,6 +65,16 @@ flutter run -d chrome --web-port=8080
 
 Pour joindre une API distante depuis Flutter, passer `--dart-define=API_BASE_URL=https://ton-api`. Si nécessaire, renseigner les origines web autorisées côté API dans `AGRIPREDICT_CORS_ORIGINS`.
 
+### App native sur iPhone
+
+La cible iOS se trouve dans [`mobile/ios`](mobile/ios). Après avoir ajouté les changements à la branche par défaut du dépôt, ouvrir **Actions → AgriPredict iOS IPA → Run workflow**, puis récupérer `agripredict-ios-unsigned`. Le workflow compile sur un serveur macOS hébergé par GitHub et empaquette `AgriPredict-unsigned.ipa` sans signature. [Workflow iOS](.github/workflows/ios-ipa.yml)
+
+Avec xtool configuré sous Ubuntu WSL et l’iPhone connecté et reconnu, signer et installer l’IPA via `xtool install AgriPredict-unsigned.ipa`. Cette étape utilise un compte Apple pour autoriser l’installation sur l’appareil. [Guide xtool](https://xtool.sh/documentation/xtool/installation-linux/)
+
+Au premier lancement, toucher **Configurer le serveur** et saisir l’adresse de l’API, par exemple `http://192.168.1.20:8082`. Autoriser l’accès au réseau local si iOS le demande. L’app mémorise cette adresse. Si elle change, ouvrir **Adresse du serveur** via l’icône des réglages pour la modifier.
+
+Le serveur local doit tourner sur le PC pour analyser une photo. Sur le même réseau, une réservation DHCP dans le routeur permet de conserver une adresse IP pour le PC. L’aperçu Safari utilise cette même adresse tant que le serveur est en cours d’exécution.
+
 ## Suivre les analyses et les parcelles
 
 - Créer une parcelle sous **Parcelles**. Lors d’une analyse, renseigner le nom de cette parcelle ou le renseigner plus tard dans la fiche d’analyse.
